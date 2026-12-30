@@ -23,6 +23,8 @@ export const AffinityMapper: React.FC = () => {
   ]);
   const [inputNote, setInputNote] = useState('');
   const [selectedTheme, setSelectedTheme] = useState(themes[0].id);
+  const [showThemeInput, setShowThemeInput] = useState(false);
+  const [newThemeName, setNewThemeName] = useState('');
 
   const addNote = () => {
     if (!inputNote.trim()) return;
@@ -45,13 +47,13 @@ export const AffinityMapper: React.FC = () => {
   };
 
   const addTheme = () => {
-    const name = prompt('Enter Theme Name:');
+    const name = newThemeName.trim();
     if (!name) return;
-    setThemes(prev => [...prev, {
-      id: `theme_${Math.random().toString(36).substr(2, 9)}`,
-      name,
-      notes: []
-    }]);
+    const id = `theme_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setThemes(prev => [...prev, { id, name, notes: [] }]);
+    setSelectedTheme(id);
+    setNewThemeName('');
+    setShowThemeInput(false);
   };
 
   return (
@@ -84,13 +86,40 @@ export const AffinityMapper: React.FC = () => {
                 {t.name}
               </button>
             ))}
-            <button 
-              onClick={addTheme}
-              className="px-3 py-1 text-[8px] font-mono uppercase border border-dashed border-black/40 opacity-40 hover:opacity-100"
+            <button
+              type="button"
+              onClick={() => setShowThemeInput(v => !v)}
+              className="px-3 py-1 text-[8px] font-mono uppercase border border-dashed border-black/40 opacity-60 hover:opacity-100 shrink-0"
             >
-              + Add Theme
+              {showThemeInput ? 'Cancel' : '+ Add Theme'}
             </button>
           </div>
+          {showThemeInput && (
+            <div className="flex gap-2 mb-4">
+              <input
+                type="text"
+                value={newThemeName}
+                onChange={(e) => setNewThemeName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addTheme();
+                  }
+                }}
+                placeholder="New theme name..."
+                className="flex-1 px-2.5 py-1.5 border border-black bg-stone-50 font-mono text-[10px] outline-none"
+                autoFocus
+              />
+              <button
+                type="button"
+                onClick={addTheme}
+                disabled={!newThemeName.trim()}
+                className="px-3 py-1.5 bg-black text-white font-mono text-[9px] uppercase font-bold disabled:opacity-40"
+              >
+                Save
+              </button>
+            </div>
+          )}
           <button 
             onClick={addNote}
             className="w-full bg-black text-white py-2 font-mono text-[10px] uppercase tracking-widest hover:opacity-80 transition-opacity flex items-center justify-center gap-2"

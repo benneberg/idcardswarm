@@ -12,13 +12,12 @@ interface Props {
   userId?: string;
 }
 
-const COMMUNITY_ARCHETYPES: (SwarmArchetype & { author: string; stars: number; tags: string[] })[] = [
+const COMMUNITY_ARCHETYPES: (SwarmArchetype & { author: string; tags: string[] })[] = [
   {
     id: 'sre-resilience-guild',
     name: 'DevOps & SRE Resilience Guild',
     description: 'Chaos-tested operations swarm specialized in low-latency observability, zero-downtime rollouts, and incident mitigation.',
     author: 'Civitas Infra Core',
-    stars: 142,
     tags: ['Cloud', 'Kubernetes', 'Incident Response'],
     composition: [
       { role: 'Incident Commander', description: 'Zero-panic triage & communication', count: 1 },
@@ -31,7 +30,6 @@ const COMMUNITY_ARCHETYPES: (SwarmArchetype & { author: string; stars: number; t
     name: 'Autonomous Security Taskforce',
     description: 'High-scrutiny penetration testing & defense guild enforcing zero-trust invariants and cryptographic audits.',
     author: 'SecGuard Collective',
-    stars: 189,
     tags: ['Security', 'Zero-Trust', 'Audit'],
     composition: [
       { role: 'Red Team Adversary', description: 'Fuzzing & boundary exploitation', count: 1 },
@@ -44,7 +42,6 @@ const COMMUNITY_ARCHETYPES: (SwarmArchetype & { author: string; stars: number; t
     name: 'Product Growth & Intelligence Cell',
     description: 'Rapid hypothesis generation and user cohort synthesis for consumer apps and mobile productivity ecosystems.',
     author: 'Civitas Ventures',
-    stars: 97,
     tags: ['Product', 'Analytics', 'Growth'],
     composition: [
       { role: 'Growth Strategist', description: 'Viral mechanics & funnel optimization', count: 1 },
@@ -199,7 +196,7 @@ export const ArchetypeSelector: React.FC<Props> = ({ onSelect, agents = [], user
       {/* Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {activeList.map((arch) => {
-          const isCommunity = 'stars' in arch;
+          const isCommunity = 'tags' in arch;
           const isDeploying = deployingId === arch.id;
           const isDeployed = deployedId === arch.id;
 
@@ -216,7 +213,7 @@ export const ArchetypeSelector: React.FC<Props> = ({ onSelect, agents = [], user
                   </div>
                   {isCommunity && (
                     <span className="text-[9px] font-mono bg-stone-100 border border-black/10 px-2 py-0.5 uppercase tracking-wider">
-                      ⭐ {(arch as any).stars} stars
+                      Curated Preset
                     </span>
                   )}
                 </div>

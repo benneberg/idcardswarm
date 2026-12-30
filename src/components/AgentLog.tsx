@@ -1,25 +1,66 @@
 import React, { useState, useEffect } from 'react';
-import { AgentCard, SwarmTask } from '../types';
-import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
-import { doc, updateDoc, serverTimestamp, setDoc, getDoc, collection, addDoc } from 'firebase/firestore';
+import { AgentCard, AgentMode, EntityRelationship, SwarmTask } from '../types';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { doc, updateDoc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'motion/react';
-import { MessageSquare, Layers, Clock, Zap, TrendingUp, ChevronRight, Plus, Share2, Send, GitBranch } from 'lucide-react';
+import {
+  MessageSquare,
+  Layers,
+  Zap,
+  TrendingUp,
+  ChevronRight,
+  Plus,
+  Share2,
+  Send,
+  GitBranch,
+  Trash2
+} from 'lucide-react';
 import { CapabilityRadar } from './CapabilityRadar.tsx';
 import { spawnOffspring } from '../lib/agentService';
+import { formatTimestamp, toTimestampMs } from '../lib/utils';
+import type { ToastType } from './ToastBanner';
 
 interface Props {
   agent: AgentCard;
+  agents?: AgentCard[];
   tasks: SwarmTask[];
+  relationships?: EntityRelationship[];
+  currentUserId?: string;
+  onNotify?: (message: string, type?: ToastType) => void;
+  onIssueQuickDirective?: (agentId: string, description: string) => Promise<boolean>;
+  onUpdateAgentMode?: (agentId: string, mode: AgentMode) => Promise<void>;
+  onDeleteAgent?: (agentId: string) => Promise<boolean>;
+  onDeleted?: () => void;
 }
 
-export const AgentLog: React.FC<Props> = ({ agent, tasks }) => {
+export const AgentLog: React.FC<Props> = ({
+  agent,
+  agents = [],
+  tasks = [],
+  relationships = [],
+  currentUserId,
+  onNotify,
+  onIssueQuickDirective,
+  onUpdateAgentMode,
+  onDeleteAgent,
+  onDeleted
+}) => {
   const [tab, setTab] = useState<'logs' | 'evolution' | 'relationships' | 'legacy' | 'genealogy'>('logs');
   const [quickTaskText, setQuickTaskText] = useState('');
   const [isSubmittingTask, setIsSubmittingTask] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [ancestry, setAncestry] = useState<AgentCard[]>([]);
 
-  const agentTasks = tasks.filter(t => t.assigned_agents.includes(agent.id));
-  const sortedLogs = agentTasks.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const agentTasks = tasks.filter(t => t.assigned_agents?.includes(agent.id));
+  const sortedLogs = [...agentTasks].sort(
+    (a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt)
+  );
+
+  const agentRelationships = relationships.filter(
+    r => r.sourceId === agent.id || r.targetId === agent.id
+  );
+
+  const canModify = Boolean(currentUserId && agent.ownerId === currentUserId);
 
   useEffect(() => {
     if (tab === 'genealogy') {
@@ -30,15 +71,19 @@ export const AgentLog: React.FC<Props> = ({ agent, tasks }) => {
   const loadAncestry = async (current: AgentCard) => {
     const family: AgentCard[] = [];
     let parentId = current.lineage?.parent_id;
-    
+
     while (parentId) {
-      const parentDoc = await getDoc(doc(db, 'agents', parentId));
-      if (parentDoc.exists()) {
-        const parentData = { id: parentDoc.id, ...parentDoc.data() } as AgentCard;
-        family.push(parentData);
-        parentId = parentData.lineage?.parent_id;
-        if (family.length > 5) break; // Safety break
-      } else {
+      try {
+        const parentDoc = await getDoc(doc(db, 'agents', parentId));
+        if (parentDoc.exists()) {
+          const parentData = { id: parentDoc.id, ...parentDoc.data() } as AgentCard;
+          family.push(parentData);
+          parentId = parentData.lineage?.parent_id;
+          if (family.length > 5) break;
+        } else {
+          break;
+        }
+      } catch {
         break;
       }
     }
@@ -46,30 +91,13 @@ export const AgentLog: React.FC<Props> = ({ agent, tasks }) => {
   };
 
   const handleQuickTask = async () => {
-    if (!quickTaskText.trim() || !auth.currentUser) return;
+    if (!quickTaskText.trim() || !onIssueQuickDirective) return;
     setIsSubmittingTask(true);
-    
     try {
-      // Create a direct task for this agent
-      const taskData = {
-        description: quickTaskText,
-        type: 'Quick Directive',
-        assigned_agents: [agent.id],
-        status: 'pending',
-        jobId: 'quick-tasks',
-        dependencies: [],
-        input: {},
-        routing_tags: ['direct'],
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        userId: auth.currentUser.uid
-      };
-      
-      await addDoc(collection(db, 'tasks'), taskData);
-      setQuickTaskText('');
-      alert('Quick Directive issued to agent neural path.');
-    } catch (e) {
-      handleFirestoreError(e, OperationType.WRITE, 'tasks');
+      const ok = await onIssueQuickDirective(agent.id, quickTaskText.trim());
+      if (ok) {
+        setQuickTaskText('');
+      }
     } finally {
       setIsSubmittingTask(false);
     }
@@ -78,10 +106,10 @@ export const AgentLog: React.FC<Props> = ({ agent, tasks }) => {
   const handleSpawnHeir = async () => {
     try {
       const offspring = await spawnOffspring(agent);
-      alert(`${offspring.persona_metadata?.name} has been initialized successfully.`);
+      onNotify?.(`${offspring.persona_metadata?.name || offspring.role} has been initialized.`, 'success');
     } catch (e) {
       console.error(e);
-      alert('Failed to spawn offspring. Ensure agent has full behavioral metadata.');
+      onNotify?.('Failed to spawn offspring. Ensure agent has full behavioral metadata.', 'error');
     }
   };
 
@@ -89,7 +117,7 @@ export const AgentLog: React.FC<Props> = ({ agent, tasks }) => {
     if (!agent.skill_points || agent.skill_points <= 0) return;
 
     const newVector = { ...agent.capability_vector };
-    newVector[key] = Math.min(1, (Number(newVector[key]) || 0) + 0.05);
+    newVector[key] = Math.min(0.95, (Number(newVector[key]) || 0) + 0.05);
 
     try {
       await updateDoc(doc(db, 'agents', agent.id), {
@@ -97,108 +125,193 @@ export const AgentLog: React.FC<Props> = ({ agent, tasks }) => {
         skill_points: agent.skill_points - 1,
         updatedAt: serverTimestamp()
       });
+      onNotify?.(`Upgraded ${key.replace(/_/g, ' ')} (+5%).`, 'success');
     } catch (e) {
       handleFirestoreError(e, OperationType.UPDATE, `agents/${agent.id}`);
+      onNotify?.('Unable to upgrade capability dimension.', 'error');
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!onDeleteAgent) return;
+    const deleted = await onDeleteAgent(agent.id);
+    if (deleted) {
+      setConfirmDelete(false);
+      onDeleted?.();
     }
   };
 
   const currentLevel = agent.level || 1;
   const reputation = agent.reputation || 50;
   const trustScore = agent.trustScore || 50;
-  const lifecycle = agent.lifecycle_stage || 'collaboration';
+  const lifecycle = agent.lifecycle_stage || 'initialization';
+  const hasSkillPoints = Number(agent.skill_points) > 0;
 
   return (
     <div className="bg-white border-4 border-black editorial-shadow overflow-hidden">
       <div className="bg-black text-white p-6 md:p-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-        <div>
-           <div className="flex items-center gap-4 mb-2">
-              <p className="text-[10px] font-mono opacity-50 uppercase tracking-[0.3em]">Profile Status // {lifecycle} stage</p>
-              <div className="h-2 w-2 rounded-full bg-blue-500 animate-pulse" />
-           </div>
-           <h3 className="text-4xl font-serif font-bold tracking-tight mb-2">{agent.persona_metadata?.name || agent.role}</h3>
-           <div className="flex gap-4 font-mono text-[10px] uppercase">
-              <span className="text-zinc-400">Level {currentLevel}</span>
-              <span className="text-yellow-400">Reputation {reputation}</span>
-              <span className="text-blue-400">Trust {trustScore}</span>
-           </div>
+        <div className="space-y-2">
+          <div className="flex items-center gap-4">
+            <p className="text-[10px] font-mono opacity-50 uppercase tracking-[0.3em]">
+              Profile Status // {lifecycle} stage
+            </p>
+            <div className="h-2 w-2 rounded-full bg-blue-500 animate-pulse" />
+          </div>
+          <h3 className="text-3xl sm:text-4xl font-serif font-bold tracking-tight">
+            {agent.persona_metadata?.name || agent.role}
+          </h3>
+          <div className="flex flex-wrap items-center gap-4 font-mono text-[10px] uppercase">
+            <span className="text-zinc-400">Level {currentLevel}</span>
+            <span className="text-yellow-400">Reputation {reputation}</span>
+            <span className="text-blue-400">Trust {trustScore}</span>
+            {onUpdateAgentMode && canModify ? (
+              <label className="flex items-center gap-2 text-zinc-300">
+                <span>Mode:</span>
+                <select
+                  aria-label="Agent operational mode"
+                  value={agent.mode}
+                  onChange={e => onUpdateAgentMode(agent.id, e.target.value as AgentMode)}
+                  className="bg-zinc-900 border border-zinc-600 text-white px-2 py-0.5 text-[10px] font-mono uppercase outline-none"
+                >
+                  <option value="executor">executor</option>
+                  <option value="critic">critic</option>
+                  <option value="simulator">simulator</option>
+                </select>
+              </label>
+            ) : (
+              <span className="text-zinc-300">Mode: {agent.mode}</span>
+            )}
+          </div>
         </div>
-        <div className="text-right flex items-center gap-6 bg-zinc-900 Number(agent.skill_points) > 0 ? 'border-yellow-400/30' : 'border-zinc-800' p-4 border transition-colors">
-           <div>
-             <p className="text-[8px] font-mono opacity-50 uppercase tracking-widest mb-1">Growth Points</p>
-             <p className="text-3xl font-serif italic text-yellow-400 font-bold">{agent.skill_points || 0}</p>
-           </div>
-           <Zap className="text-yellow-400 opacity-20" size={32} />
+
+        <div className="flex items-center gap-4">
+          <div
+            className={`text-right flex items-center gap-6 bg-zinc-900 p-4 border transition-colors ${
+              hasSkillPoints ? 'border-yellow-400/50' : 'border-zinc-800'
+            }`}
+          >
+            <div>
+              <p className="text-[8px] font-mono opacity-50 uppercase tracking-widest mb-1">Growth Points</p>
+              <p className="text-3xl font-serif italic text-yellow-400 font-bold tabular-nums">
+                {agent.skill_points || 0}
+              </p>
+            </div>
+            <Zap className="text-yellow-400 opacity-30" size={32} />
+          </div>
+
+          {onDeleteAgent && canModify && (
+            <div className="flex flex-col items-end gap-1">
+              {!confirmDelete ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="p-2.5 border border-zinc-700 text-zinc-400 hover:text-red-400 hover:border-red-500 transition-colors"
+                  title="Delete agent"
+                  aria-label="Delete agent"
+                >
+                  <Trash2 size={16} />
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 bg-red-950 border border-red-500 p-1.5">
+                  <button
+                    type="button"
+                    onClick={handleConfirmDelete}
+                    className="px-2 py-1 bg-red-600 text-white text-[9px] font-mono uppercase font-bold"
+                  >
+                    Confirm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="px-2 py-1 border border-zinc-600 text-zinc-200 text-[9px] font-mono uppercase"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
       <div className="flex border-b border-black font-mono text-[10px] uppercase font-bold overflow-x-auto no-scrollbar touch-pan-x">
-        <button 
+        <button
           onClick={() => setTab('logs')}
-          className={`px-8 py-4 border-r border-black hover:bg-black/5 transition-colors shrink-0 ${tab === 'logs' ? 'bg-black text-white' : ''}`}
+          className={`px-6 sm:px-8 py-4 border-r border-black hover:bg-black/5 transition-colors shrink-0 ${
+            tab === 'logs' ? 'bg-black text-white' : ''
+          }`}
         >
           Activity Logs
         </button>
-        <button 
+        <button
           onClick={() => setTab('evolution')}
-          className={`px-8 py-4 border-r border-black hover:bg-black/5 transition-colors shrink-0 flex items-center gap-2 ${tab === 'evolution' ? 'bg-black text-white' : ''}`}
+          className={`px-6 sm:px-8 py-4 border-r border-black hover:bg-black/5 transition-colors shrink-0 flex items-center gap-2 ${
+            tab === 'evolution' ? 'bg-black text-white' : ''
+          }`}
         >
           <TrendingUp size={12} />
           Capability DNA
         </button>
-        <button 
+        <button
           onClick={() => setTab('relationships')}
-          className={`px-8 py-4 border-r border-black hover:bg-black/5 transition-colors shrink-0 flex items-center gap-2 ${tab === 'relationships' ? 'bg-black text-white' : ''}`}
+          className={`px-6 sm:px-8 py-4 border-r border-black hover:bg-black/5 transition-colors shrink-0 flex items-center gap-2 ${
+            tab === 'relationships' ? 'bg-black text-white' : ''
+          }`}
         >
           <MessageSquare size={12} />
-          Relationships
+          Relationships ({agentRelationships.length})
         </button>
-        <button 
+        <button
           onClick={() => setTab('legacy')}
-          className={`px-8 py-4 border-r border-black hover:bg-black/5 transition-colors shrink-0 flex items-center gap-2 ${tab === 'legacy' ? 'bg-black text-white' : ''}`}
+          className={`px-6 sm:px-8 py-4 border-r border-black hover:bg-black/5 transition-colors shrink-0 flex items-center gap-2 ${
+            tab === 'legacy' ? 'bg-black text-white' : ''
+          }`}
         >
           <Layers size={12} />
           Succession
         </button>
-        <button 
+        <button
           onClick={() => setTab('genealogy')}
-          className={`px-8 py-4 hover:bg-black/5 transition-colors shrink-0 flex items-center gap-2 ${tab === 'genealogy' ? 'bg-black text-white' : ''}`}
+          className={`px-6 sm:px-8 py-4 hover:bg-black/5 transition-colors shrink-0 flex items-center gap-2 ${
+            tab === 'genealogy' ? 'bg-black text-white' : ''
+          }`}
         >
           <GitBranch size={12} />
           Genealogy
         </button>
       </div>
 
-      <div className="p-8 max-h-[600px] overflow-y-auto bg-stone-50/50">
+      <div className="p-6 sm:p-8 max-h-[600px] overflow-y-auto bg-stone-50/50">
         <AnimatePresence mode="wait">
           {tab === 'logs' ? (
-            <motion.div 
+            <motion.div
               key="logs"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              className="space-y-12"
+              className="space-y-8"
             >
               {/* Quick Task Section */}
-              <div className="bg-white p-6 border-2 border-black editorial-shadow-sm">
+              <div className="bg-white p-5 sm:p-6 border-2 border-black editorial-shadow-sm">
                 <h5 className="font-mono text-[10px] uppercase font-bold mb-4 flex items-center gap-2">
                   <Send size={12} />
                   Issue Quick Directive
                 </h5>
-                <div className="flex gap-4">
-                  <input 
-                    type="text" 
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <input
+                    type="text"
                     value={quickTaskText}
-                    onChange={(e) => setQuickTaskText(e.target.value)}
+                    onChange={e => setQuickTaskText(e.target.value)}
                     placeholder="Enter immediate task description..."
                     className="flex-1 px-4 py-2 border-2 border-black font-mono text-xs focus:ring-2 focus:ring-black outline-none"
-                    disabled={isSubmittingTask}
+                    disabled={isSubmittingTask || !onIssueQuickDirective}
                   />
-                  <button 
+                  <button
                     onClick={handleQuickTask}
-                    disabled={!quickTaskText.trim() || isSubmittingTask}
+                    disabled={!quickTaskText.trim() || isSubmittingTask || !onIssueQuickDirective}
                     className="bg-black text-white px-6 py-2 font-mono text-[10px] uppercase font-bold hover:bg-blue-600 transition-colors disabled:opacity-50"
                   >
-                    Deploy
+                    {isSubmittingTask ? 'Queuing...' : 'Deploy'}
                   </button>
                 </div>
               </div>
@@ -206,40 +319,42 @@ export const AgentLog: React.FC<Props> = ({ agent, tasks }) => {
               {/* Personality Quick View */}
               {agent.persona_metadata?.personality && (
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-4 py-6 border-b border-black/10">
-                   {Object.entries(agent.persona_metadata.personality).map(([trait, val]) => (
-                     <div key={trait} className="space-y-1">
-                        <p className="text-[8px] font-mono uppercase opacity-40">{trait.replace('_', ' ')}</p>
-                        <div className="h-1 bg-black/5 w-full">
-                           <div className="h-full bg-black/60" style={{ width: `${Number(val)}%` }} />
-                        </div>
-                     </div>
-                   ))}
+                  {Object.entries(agent.persona_metadata.personality).map(([trait, val]) => (
+                    <div key={trait} className="space-y-1">
+                      <p className="text-[8px] font-mono uppercase opacity-40">{trait.replace('_', ' ')}</p>
+                      <div className="h-1 bg-black/5 w-full">
+                        <div className="h-full bg-black/60" style={{ width: `${Number(val)}%` }} />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
 
               {sortedLogs.length === 0 ? (
-                <div className="py-20 text-center border-2 border-dashed border-black/10">
+                <div className="py-16 text-center border-2 border-dashed border-black/10">
                   <p className="font-serif italic text-xl opacity-40">No recorded history in the current cycle.</p>
                 </div>
               ) : (
-                sortedLogs.map((task) => (
-                  <div key={task.id} className="relative pl-12 pb-8 border-l border-black/10 last:border-0 font-mono">
+                sortedLogs.map(task => (
+                  <div key={task.id} className="relative pl-10 pb-8 border-l border-black/10 last:border-0 font-mono">
                     <div className="absolute left-[-10px] top-0 w-5 h-5 bg-black border-4 border-white rounded-full flex items-center justify-center">
                       <div className="w-1 h-1 bg-white" />
                     </div>
-                    <p className="text-[9px] uppercase opacity-40 mb-2">{new Date(task.createdAt).toLocaleString()}</p>
+                    <p className="text-[9px] uppercase opacity-40 mb-2">{formatTimestamp(task.createdAt, 'locale')}</p>
                     <h4 className="text-lg font-serif font-bold underline mb-2">{task.type}</h4>
-                    <p className="text-sm italic opacity-70 mb-4 font-sans">"{task.description}"</p>
-                    <div className="flex gap-4 text-[8px] uppercase tracking-widest bg-white p-2 border border-black/5 inline-flex">
-                       <span>XP: {(task.confidence || 0.5) * 100}</span>
-                       <span>Yield: Positive</span>
+                    <p className="text-sm italic opacity-70 mb-4 font-sans">&ldquo;{task.description}&rdquo;</p>
+                    <div className="flex flex-wrap gap-4 text-[8px] uppercase tracking-widest bg-white p-2 border border-black/10 inline-flex tabular-nums">
+                      <span>Status: {task.status}</span>
+                      <span>
+                        Confidence: {typeof task.confidence === 'number' ? `${Math.round(task.confidence * 100)}%` : 'N/A'}
+                      </span>
                     </div>
                   </div>
                 ))
               )}
             </motion.div>
           ) : tab === 'evolution' ? (
-            <motion.div 
+            <motion.div
               key="evolution"
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
@@ -247,69 +362,116 @@ export const AgentLog: React.FC<Props> = ({ agent, tasks }) => {
               className="space-y-8"
             >
               <div className="bg-zinc-900 text-white border-2 border-black p-6 editorial-shadow">
-                <p className="font-serif italic text-lg mb-4 text-zinc-300">"Adapt and iterate to ensure progress."</p>
-                <p className="text-[9px] font-mono uppercase tracking-[0.2em] opacity-50">System ready for capability updates. Neural path evolution active.</p>
+                <p className="font-serif italic text-lg mb-4 text-zinc-300">
+                  &ldquo;Adapt and iterate to ensure progress.&rdquo;
+                </p>
+                <p className="text-[9px] font-mono uppercase tracking-[0.2em] opacity-50">
+                  Allocate earned growth points (+5% per point, capped at 95%).
+                </p>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
-                 <div className="space-y-6">
-                     <h4 className="font-mono text-[10px] uppercase tracking-widest border-b border-black/10 pb-2">Capability Growth</h4>
-                     <CapabilityRadar capabilityVector={agent.capability_vector} />
-                     
-                     <div className="bg-white p-4 border border-black/5 editorial-shadow-sm">
-                        <p className="text-[8px] font-mono uppercase opacity-40 mb-3">Evolution Timeline</p>
-                        <div className="space-y-4">
-                           {[
-                             { date: 'Initial Registry', label: 'Citizen Identity Initialized', type: 'system' },
-                             { date: 'Level 2', label: 'Neural Path Specialization', type: 'milestone' },
-                             { date: 'Level 5', label: 'Reputation Milestone: Trusted Partner', type: 'reputation' }
-                           ].map((event, i) => (
-                             <div key={i} className="flex gap-4 items-start">
-                                <div className="shrink-0 w-2 h-2 rounded-full bg-black mt-1" />
-                                <div>
-                                   <p className="text-[9px] font-bold">{event.label}</p>
-                                   <p className="text-[7px] font-mono opacity-40">{event.date}</p>
-                                </div>
-                             </div>
-                           ))}
-                        </div>
-                     </div>
-                 </div>
-                 <div className="group space-y-4">
-                    <h4 className="font-mono text-[10px] uppercase tracking-widest border-b border-black/10 pb-2">Core Dimensions</h4>
-                    <div className="max-h-[400px] overflow-y-auto pr-4 space-y-6">
-                      {Object.entries(agent.capability_vector || {}).map(([key, value]) => (
-                        key !== 'coding' && key !== 'system_design' && key !== 'debugging' && key !== 'ui_design' ? (
-                          <div key={key} className="flex items-center justify-between">
-                            <div className="w-full mr-8">
-                              <div className="flex justify-between mb-2">
-                                 <span className="font-mono text-[9px] uppercase font-bold tracking-widest">{key.replace(/_/g, ' ')}</span>
-                                 <span className="font-mono text-xs font-bold text-blue-600">{(Number(value) * 100).toFixed(0)}%</span>
-                              </div>
-                              <div className="h-1 bg-black/5 w-full relative">
-                                 <motion.div 
-                                   initial={{ width: 0 }}
-                                   animate={{ width: `${Number(value) * 100}%` }}
-                                   className="h-full bg-black"
-                                 />
-                              </div>
-                            </div>
-                            <button 
-                              onClick={() => handleEvolve(key)}
-                              disabled={!agent.skill_points || agent.skill_points <= 0 || Number(value) >= 1}
-                              className="shrink-0 bg-black text-white p-2 hover:bg-yellow-400 hover:text-black disabled:opacity-10 transition-all border border-black"
-                            >
-                              <Plus size={12} />
-                            </button>
+                <div className="space-y-6">
+                  <h4 className="font-mono text-[10px] uppercase tracking-widest border-b border-black/10 pb-2">
+                    Capability Growth
+                  </h4>
+                  <CapabilityRadar capabilityVector={agent.capability_vector} />
+                </div>
+                <div className="space-y-4">
+                  <h4 className="font-mono text-[10px] uppercase tracking-widest border-b border-black/10 pb-2">
+                    All Dimensions
+                  </h4>
+                  <div className="max-h-[400px] overflow-y-auto pr-4 space-y-5">
+                    {Object.entries(agent.capability_vector || {}).map(([key, value]) => (
+                      <div key={key} className="flex items-center justify-between gap-4">
+                        <div className="w-full">
+                          <div className="flex justify-between mb-2">
+                            <span className="font-mono text-[9px] uppercase font-bold tracking-widest">
+                              {key.replace(/_/g, ' ')}
+                            </span>
+                            <span className="font-mono text-xs font-bold text-blue-600 tabular-nums">
+                              {(Number(value) * 100).toFixed(0)}%
+                            </span>
                           </div>
-                   ) : null
-                  ))}
+                          <div className="h-1 bg-black/5 w-full relative">
+                            <motion.div
+                              initial={{ width: 0 }}
+                              animate={{ width: `${Math.min(100, Number(value) * 100)}%` }}
+                              className="h-full bg-black"
+                            />
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => handleEvolve(key)}
+                          disabled={!hasSkillPoints || Number(value) >= 0.95}
+                          className="shrink-0 bg-black text-white p-2 hover:bg-yellow-400 hover:text-black disabled:opacity-15 transition-all border border-black"
+                          title={hasSkillPoints ? `Spend 1 growth point on ${key}` : 'No growth points available'}
+                        >
+                          <Plus size={12} />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
             </motion.div>
+          ) : tab === 'relationships' ? (
+            <motion.div
+              key="relationships"
+              initial={{ opacity: 0, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0 }}
+              className="space-y-4"
+            >
+              {agentRelationships.length === 0 ? (
+                <div className="py-16 text-center border-2 border-dashed border-black/10">
+                  <Share2 className="mx-auto mb-4 opacity-20" size={40} />
+                  <p className="font-serif italic text-xl opacity-50">
+                    No recorded relationship edges for this citizen yet.
+                  </p>
+                  <p className="text-[10px] font-mono uppercase opacity-40 mt-2">
+                    Bonds form automatically as agents collaborate during Task Swarm simulations.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {agentRelationships.map((rel, idx) => {
+                    const peerId = rel.sourceId === agent.id ? rel.targetId : rel.sourceId;
+                    const peer = agents.find(a => a.id === peerId);
+                    const trustPct = Math.round((rel.trust ?? 0.5) * 100);
+                    return (
+                      <div
+                        key={`${rel.sourceId}_${rel.targetId}_${idx}`}
+                        className="bg-white border-2 border-black p-4 editorial-shadow-sm space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h5 className="font-serif font-bold text-lg leading-tight">
+                              {peer?.persona_metadata?.name || peer?.role || peerId}
+                            </h5>
+                            <p className="text-[9px] font-mono uppercase opacity-50">
+                              {peer?.role || 'External Entity'}
+                            </p>
+                          </div>
+                          <span className="px-2 py-0.5 border border-black font-mono text-[10px] font-bold tabular-nums">
+                            {trustPct}% Trust
+                          </span>
+                        </div>
+                        <div className="h-1.5 bg-black/10 w-full">
+                          <div className="h-full bg-blue-600" style={{ width: `${trustPct}%` }} />
+                        </div>
+                        <div className="flex flex-wrap justify-between gap-2 text-[9px] font-mono uppercase opacity-60 tabular-nums">
+                          <span>Collaborations: {rel.collaborationSuccess ?? 0}</span>
+                          <span>Last: {formatTimestamp(rel.lastInteraction, 'date')}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </motion.div>
           ) : tab === 'legacy' ? (
-            <motion.div 
+            <motion.div
               key="legacy"
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -317,157 +479,160 @@ export const AgentLog: React.FC<Props> = ({ agent, tasks }) => {
               className="space-y-8"
             >
               <div className="bg-blue-600 text-white p-8 border-4 border-black editorial-shadow">
-                 <h4 className="text-2xl font-serif font-bold italic mb-2 tracking-tight">Succession Plan</h4>
-                 <p className="text-xs font-mono opacity-80 uppercase tracking-widest leading-relaxed">Agents who have reached high levels of specialization can authorize a successor. Heirs inherit 30% of the parent's core capabilities.</p>
+                <h4 className="text-2xl font-serif font-bold italic mb-2 tracking-tight">Succession Plan</h4>
+                <p className="text-xs font-mono opacity-90 uppercase tracking-widest leading-relaxed">
+                  Agents who reach Leadership stage (Level 10+) can authorize a successor. Heirs inherit 30% of the
+                  parent&apos;s core capabilities with bounded stochastic drift.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                 <div className="bg-white p-6 border-2 border-black editorial-shadow-sm">
-                    <p className="text-[10px] font-mono uppercase font-bold mb-4 opacity-40">Succession Stats</p>
-                    <div className="space-y-4">
-                       <div className="flex justify-between border-b border-black/5 pb-2">
-                          <span className="text-[10px] uppercase font-mono">Current Generation</span>
-                          <span className="font-serif font-bold italic">Gen {agent.lineage?.generation || 1}</span>
-                       </div>
-                       <div className="flex justify-between border-b border-black/5 pb-2">
-                          <span className="text-[10px] uppercase font-mono">Status</span>
-                          <span className="text-[10px] uppercase font-bold text-blue-600">{lifecycle} Stage</span>
-                       </div>
-                       {agent.lineage?.parent_id && (
-                         <div className="flex justify-between border-b border-black/5 pb-2">
-                            <span className="text-[10px] uppercase font-mono">Parent Identity</span>
-                            <span className="text-[10px] uppercase font-bold truncate max-w-[150px]">{agent.lineage.parent_id.slice(0, 8)}...</span>
-                         </div>
-                       )}
+                <div className="bg-white p-6 border-2 border-black editorial-shadow-sm">
+                  <p className="text-[10px] font-mono uppercase font-bold mb-4 opacity-40">Succession Stats</p>
+                  <div className="space-y-4">
+                    <div className="flex justify-between border-b border-black/5 pb-2">
+                      <span className="text-[10px] uppercase font-mono">Current Generation</span>
+                      <span className="font-serif font-bold italic">Gen {agent.lineage?.generation || 1}</span>
                     </div>
-                 </div>
-
-                 <div className="flex items-center justify-center bg-[#f0f0f0] border-2 border-dashed border-black/20 p-8">
-                    {['leadership', 'mentorship', 'legacy'].includes(lifecycle) ? (
-                      <button 
-                        onClick={handleSpawnHeir}
-                        className="bg-black text-white px-8 py-4 font-mono text-xs uppercase tracking-widest hover:bg-blue-600 transition-colors editorial-shadow"
-                      >
-                         Initialize Heir
-                      </button>
-                    ) : (
-                      <div className="text-center opacity-30">
-                         <p className="font-serif italic text-lg opacity-40">"The fruit must ripen before the seed is sown."</p>
-                         <p className="text-[8px] font-mono uppercase mt-2">Requirement: Reach Leadership Stage (Level 10)</p>
+                    <div className="flex justify-between border-b border-black/5 pb-2">
+                      <span className="text-[10px] uppercase font-mono">Status</span>
+                      <span className="text-[10px] uppercase font-bold text-blue-600">{lifecycle} Stage</span>
+                    </div>
+                    {agent.lineage?.parent_id && (
+                      <div className="flex justify-between border-b border-black/5 pb-2">
+                        <span className="text-[10px] uppercase font-mono">Parent Identity</span>
+                        <span className="text-[10px] uppercase font-bold truncate max-w-[150px]">
+                          {agent.lineage.parent_id.slice(0, 8)}...
+                        </span>
                       </div>
                     )}
-                 </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-center bg-[#f0f0f0] border-2 border-dashed border-black/20 p-8">
+                  {['leadership', 'mentorship', 'legacy'].includes(lifecycle) || currentLevel >= 10 ? (
+                    <button
+                      onClick={handleSpawnHeir}
+                      className="bg-black text-white px-8 py-4 font-mono text-xs uppercase tracking-widest hover:bg-blue-600 transition-colors editorial-shadow"
+                    >
+                      Initialize Heir
+                    </button>
+                  ) : (
+                    <div className="text-center opacity-50">
+                      <p className="font-serif italic text-lg">&ldquo;The fruit must ripen before the seed is sown.&rdquo;</p>
+                      <p className="text-[9px] font-mono uppercase mt-2">
+                        Requirement: Reach Leadership Stage (Level 10 — currently Level {currentLevel})
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="p-6 bg-zinc-50 border border-black/5">
-                 <h5 className="text-[10px] font-mono uppercase font-bold mb-4 opacity-40 italic">Active DNA Specialization</h5>
-                 <div className="flex flex-wrap gap-2">
-                    {Object.entries(agent.capability_vector || {})
-                      .sort((a, b) => Number(b[1]) - Number(a[1]))
-                      .slice(0, 3)
-                      .map(([dna, val]) => (
-                        <div key={dna} className="bg-white border border-black/10 px-4 py-2 flex items-center gap-3">
-                           <div className="w-2 h-2 rounded-full bg-blue-500" />
-                           <span className="text-[10px] font-mono uppercase font-bold">{dna.replace('_', ' ')}</span>
-                           <span className="text-[10px] font-mono font-bold text-blue-600">{(Number(val) * 100).toFixed(0)}%</span>
-                        </div>
-                      ))
-                    }
-                 </div>
-                 <p className="text-[9px] font-mono mt-4 opacity-40 uppercase tracking-widest">Successors will prioritize these strengths during initialization.</p>
+                <h5 className="text-[10px] font-mono uppercase font-bold mb-4 opacity-40 italic">
+                  Active DNA Specialization
+                </h5>
+                <div className="flex flex-wrap gap-2">
+                  {Object.entries(agent.capability_vector || {})
+                    .sort((a, b) => Number(b[1]) - Number(a[1]))
+                    .slice(0, 3)
+                    .map(([dna, val]) => (
+                      <div key={dna} className="bg-white border border-black/10 px-4 py-2 flex items-center gap-3">
+                        <div className="w-2 h-2 rounded-full bg-blue-500" />
+                        <span className="text-[10px] font-mono uppercase font-bold">{dna.replace(/_/g, ' ')}</span>
+                        <span className="text-[10px] font-mono font-bold text-blue-600 tabular-nums">
+                          {(Number(val) * 100).toFixed(0)}%
+                        </span>
+                      </div>
+                    ))}
+                </div>
               </div>
 
               {(agent.lineage?.generation || 1) > 1 && (
                 <div className="pt-8 border-t border-black/10">
-                   <p className="text-[10px] font-mono uppercase mb-4 opacity-40">Lineage Map</p>
-                   <div className="flex items-center gap-4">
-                      <div className="group relative">
-                        <div className="w-12 h-12 border-2 border-dashed border-black bg-stone-200 flex items-center justify-center font-serif font-bold text-xs">ANCESTOR</div>
-                        <div className="absolute top-14 left-0 w-max bg-black text-white text-[8px] px-2 py-1 opacity-0 group-hover:opacity-100 transition-opacity uppercase font-mono">Original Root Entity</div>
-                      </div>
-                      <ChevronRight size={16} opacity={0.3} />
-                      <div className="w-14 h-14 border-2 border-black bg-white flex items-center justify-center font-serif font-bold text-sm shadow-[4px_4px_0px_rgba(0,0,0,0.1)]">GEN {agent.lineage?.generation}</div>
-                   </div>
+                  <p className="text-[10px] font-mono uppercase mb-4 opacity-40">Lineage Map</p>
+                  <div className="flex items-center gap-4">
+                    <div className="w-14 h-14 border-2 border-dashed border-black bg-stone-200 flex items-center justify-center font-serif font-bold text-[10px]">
+                      ROOT
+                    </div>
+                    <ChevronRight size={16} opacity={0.3} />
+                    <div className="w-14 h-14 border-2 border-black bg-white flex items-center justify-center font-serif font-bold text-sm">
+                      GEN {agent.lineage?.generation}
+                    </div>
+                  </div>
                 </div>
               )}
             </motion.div>
           ) : tab === 'genealogy' ? (
-            <motion.div 
-               key="genealogy"
-               initial={{ opacity: 0, scale: 0.95 }}
-               animate={{ opacity: 1, scale: 1 }}
-               exit={{ opacity: 0 }}
-               className="space-y-12"
-            >
-               <div className="text-center p-8 border-2 border-black bg-white mb-12">
-                  <h4 className="text-2xl font-serif font-bold italic mb-2 tracking-tight">The Ancestral Chain</h4>
-                  <p className="text-[10px] font-mono opacity-50 uppercase tracking-[0.2em]">Visualizing the inherited neural architecture across generations.</p>
-               </div>
-
-               <div className="flex flex-col items-center">
-                  {/* Current Agent */}
-                  <div className="relative flex flex-col items-center">
-                     <div className="w-24 h-24 border-4 border-black bg-white editorial-shadow p-2 z-10">
-                        <img 
-                          src={agent.persona_metadata?.avatar_url || `https://api.dicebear.com/7.x/bottts/svg?seed=${agent.id}`} 
-                          className="w-full h-full object-cover grayscale" 
-                          alt="Root" 
-                        />
-                     </div>
-                     <div className="mt-4 text-center">
-                        <p className="font-serif font-bold">{agent.persona_metadata?.name || agent.role}</p>
-                        <p className="text-[8px] font-mono uppercase bg-black text-white px-2 py-0.5 inline-block mt-1">Generation {agent.lineage?.generation || 1}</p>
-                     </div>
-                  </div>
-
-                  {/* Connecting Lines and Ancestors */}
-                  {ancestry.map((ancestor, index) => (
-                    <React.Fragment key={ancestor.id}>
-                       <div className="h-16 w-0.5 bg-black/20" />
-                       <div className="relative flex flex-col items-center">
-                          <div className="w-16 h-16 border-2 border-black/30 bg-zinc-50 editorial-shadow-sm p-1 grayscale group hover:grayscale-0 transition-all cursor-help">
-                             <img 
-                               src={ancestor.persona_metadata?.avatar_url || `https://api.dicebear.com/7.x/bottts/svg?seed=${ancestor.id}`} 
-                               className="w-full h-full object-cover opacity-60" 
-                               alt="Ancestor" 
-                             />
-                             <div className="absolute inset-0 bg-black/5 opacity-0 group-hover:opacity-100 transition-opacity" />
-                          </div>
-                          <div className="mt-2 text-center opacity-60">
-                             <p className="text-[10px] font-serif font-bold">{ancestor.persona_metadata?.name || ancestor.role}</p>
-                             <p className="text-[7px] font-mono uppercase mt-0.5">Generation {ancestor.lineage?.generation || 1}</p>
-                          </div>
-                       </div>
-                    </React.Fragment>
-                  ))}
-                  
-                  {ancestry.length === 0 && agent.lineage?.parent_id && (
-                     <div className="mt-8 p-4 bg-zinc-100 border border-dashed border-black/20 text-center animate-pulse">
-                        <p className="text-[10px] font-mono uppercase opacity-40">Tracing neural origins...</p>
-                     </div>
-                  )}
-
-                  {!agent.lineage?.parent_id && (
-                    <div className="mt-12 flex flex-col items-center">
-                       <div className="w-0.5 h-12 bg-black/20 border-dashed border-l" />
-                       <div className="px-6 py-2 border border-black/20 text-[10px] font-mono uppercase opacity-40 italic">
-                          Primary Ancestor // Root Entity
-                       </div>
-                    </div>
-                  )}
-               </div>
-            </motion.div>
-          ) : tab === 'relationships' ? (
-            <motion.div 
-              key="relationships"
+            <motion.div
+              key="genealogy"
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0 }}
-              className="py-20 text-center border-2 border-dashed border-black/10"
+              className="space-y-12"
             >
-              <Share2 className="mx-auto mb-4 opacity-10" size={48} />
-              <p className="font-serif italic text-xl opacity-40">Relational trust networks are populating based on simulation cycles.</p>
-              <p className="text-[10px] font-mono uppercase opacity-40 mt-2">Connecting context bridges... {Math.floor(Math.random() * 20 + 40)}% synced</p>
+              <div className="text-center p-8 border-2 border-black bg-white mb-12">
+                <h4 className="text-2xl font-serif font-bold italic mb-2 tracking-tight">The Ancestral Chain</h4>
+                <p className="text-[10px] font-mono opacity-50 uppercase tracking-[0.2em]">
+                  Visualizing the inherited neural architecture across generations.
+                </p>
+              </div>
+
+              <div className="flex flex-col items-center">
+                <div className="relative flex flex-col items-center">
+                  <div className="w-24 h-24 border-4 border-black bg-white editorial-shadow p-2 z-10">
+                    <img
+                      src={
+                        agent.persona_metadata?.avatar_url ||
+                        `https://api.dicebear.com/7.x/bottts/svg?seed=${agent.id}`
+                      }
+                      className="w-full h-full object-cover grayscale"
+                      alt="Root"
+                    />
+                  </div>
+                  <div className="mt-4 text-center">
+                    <p className="font-serif font-bold">{agent.persona_metadata?.name || agent.role}</p>
+                    <p className="text-[8px] font-mono uppercase bg-black text-white px-2 py-0.5 inline-block mt-1">
+                      Generation {agent.lineage?.generation || 1}
+                    </p>
+                  </div>
+                </div>
+
+                {ancestry.map(ancestor => (
+                  <React.Fragment key={ancestor.id}>
+                    <div className="h-16 w-0.5 bg-black/20" />
+                    <div className="relative flex flex-col items-center">
+                      <div className="w-16 h-16 border-2 border-black/30 bg-zinc-50 editorial-shadow-sm p-1 grayscale">
+                        <img
+                          src={
+                            ancestor.persona_metadata?.avatar_url ||
+                            `https://api.dicebear.com/7.x/bottts/svg?seed=${ancestor.id}`
+                          }
+                          className="w-full h-full object-cover opacity-60"
+                          alt="Ancestor"
+                        />
+                      </div>
+                      <div className="mt-2 text-center opacity-60">
+                        <p className="text-[10px] font-serif font-bold">
+                          {ancestor.persona_metadata?.name || ancestor.role}
+                        </p>
+                        <p className="text-[7px] font-mono uppercase mt-0.5">
+                          Generation {ancestor.lineage?.generation || 1}
+                        </p>
+                      </div>
+                    </div>
+                  </React.Fragment>
+                ))}
+
+                {!agent.lineage?.parent_id && (
+                  <div className="mt-12 flex flex-col items-center">
+                    <div className="w-0.5 h-12 bg-black/20 border-dashed border-l" />
+                    <div className="px-6 py-2 border border-black/20 text-[10px] font-mono uppercase opacity-40 italic">
+                      Primary Ancestor // Root Entity
+                    </div>
+                  </div>
+                )}
+              </div>
             </motion.div>
           ) : null}
         </AnimatePresence>

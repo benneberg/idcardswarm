@@ -40,19 +40,27 @@
 │   │   ├── CapabilityRadar.tsx     # D3 SVG radar chart for capability vectors
 │   │   ├── LineageVisualizer.tsx   # Generational tree and ancestral drift visualizer
 │   │   ├── InstitutionGuildsModal.tsx # Guild creation, cultural vectors, member buffs
-│   │   └── WorkspaceInviteModal.tsx   # Workspace invites and RBAC role switcher
+│   │   ├── WorkspaceInviteModal.tsx   # Workspace invites and RBAC role switcher
+│   │   ├── OnboardingStepperModal.tsx # 5-step guided onboarding with persistence
+│   │   ├── AboutInfoPage.tsx          # 3-tab Overview, Detailed Manual, FAQ accordion
+│   │   ├── SettingsModal.tsx          # Onboarding reset/replay & quick links
+│   │   └── ToastBanner.tsx            # Non-blocking notification stack
+│   ├── data/
+│   │   └── appInfoContent.ts          # Editable source for onboarding, manual & FAQ copy
 │   ├── hooks/
-│   │   ├── useAgentRegistry.ts     # CRUD and Firestore listener for agents collection
-│   │   └── useSwarmManager.ts      # Active job state, task DAG execution, attraction math
+│   │   ├── useAgentRegistry.ts        # CRUD and Firestore listener for agents collection
+│   │   └── useSwarmManager.ts         # Active job state, task DAG execution, attraction math
 │   └── lib/
-│       ├── gemini.ts               # Gemini client singleton
-│       ├── capabilityEngine.ts     # Pure functional math for DNA adaptation and bounds
-│       ├── socialDynamics.ts       # Bonding chance, trust decay, environmental stress
-│       ├── delegationEngine.ts     # Autonomous peer delegation logic
-│       ├── institutionEngine.ts    # Guild memory and cultural vector calculations
-│       ├── marketBiddingEngine.ts  # Reputation currency bidding and auction settlement
-│       └── workspaceEngine.ts      # Workspace membership and permission checks
-└── src/test/                       # Vitest test suites (53 tests)
+│       ├── gemini.ts                  # Gemini client singleton
+│       ├── utils.ts                   # Lifecycle stages, timestamp parsing, live metrics
+│       ├── onboarding.ts              # localStorage persistence for onboarding state
+│       ├── capabilityEngine.ts        # Pure functional math for DNA adaptation and bounds
+│       ├── socialDynamics.ts          # Bonding chance, trust decay, environmental stress
+│       ├── delegationEngine.ts        # Autonomous peer delegation logic
+│       ├── institutionEngine.ts       # Guild memory and cultural vector calculations
+│       ├── marketBiddingEngine.ts     # Reputation currency bidding and auction settlement
+│       └── workspaceEngine.ts         # Workspace membership and permission checks
+└── src/test/                          # Vitest test suites (62 tests across 10 files)
 ```
 
 ---

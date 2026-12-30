@@ -25,6 +25,7 @@ import { WorkspaceInviteModal } from './components/WorkspaceInviteModal.tsx';
 import { OnboardingStepperModal } from './components/OnboardingStepperModal.tsx';
 import { AboutInfoPage } from './components/AboutInfoPage.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
+import { ToastBanner, ToastMessage, ToastType } from './components/ToastBanner.tsx';
 import { USER_PERSONAS, UserPersona } from './data/userPersonas.ts';
 import { AppViewTarget } from './data/appInfoContent.ts';
 import {
@@ -57,7 +58,7 @@ export default function App() {
   const [user, setUser] = useState<any>(null);
   const [legacyAgent, setLegacyAgent] = useState<AgentCard | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterMode, setFilterMode] = useState<'all' | 'executor' | 'critic'>('all');
+  const [filterMode, setFilterMode] = useState<'all' | 'executor' | 'critic' | 'simulator'>('all');
   const [selectedPersona, setSelectedPersona] = useState<UserPersona | null>(null);
   const [showCreator, setShowCreator] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -68,9 +69,23 @@ export default function App() {
   const [onboardingStep, setOnboardingStep] = useState<number>(() => getOnboardingState().lastStep || 0);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
   const [showcaseAgent, setShowcaseAgent] = useState<AgentCard | null>(null);
-  const [selectedLogAgent, setSelectedLogAgent] = useState<AgentCard | null>(null);
+  const [selectedLogAgentId, setSelectedLogAgentId] = useState<string | null>(null);
   const [selectedForComparison, setSelectedForComparison] = useState<AgentCard[]>([]);
   const [selectedUserPersonas, setSelectedUserPersonas] = useState<UserPersona[]>([]);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [swarmDraft, setSwarmDraft] = useState<{ goal: string; agentIds: string[] } | null>(null);
+
+  const dismissToast = React.useCallback((id: string) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  }, []);
+
+  const notify = React.useCallback((message: string, type: ToastType = 'info') => {
+    const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setToasts(prev => [...prev.slice(-3), { id, message, type }]);
+    window.setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 4500);
+  }, []);
 
   // Advanced Capability Threshold Filters
   const [showFilters, setShowFilters] = useState(false);
@@ -112,10 +127,18 @@ export default function App() {
     handleUpdateMemberRole,
     handleRemoveCollaborator,
     handleStartJob,
+    handleExecuteJob,
+    handleCancelJob,
+    handleRetryTask,
+    handleIssueQuickDirective,
+    handleUpdateAgentMode,
+    handleDeleteAgent,
     handleRateTask,
     currentEnvironment,
     setCurrentEnvironment
-  } = useSwarmManager(user, agents, getLifecycleStage, setLegacyAgent);
+  } = useSwarmManager(user, agents, getLifecycleStage, setLegacyAgent, notify);
+
+  const selectedLogAgent = selectedLogAgentId ? agents.find(a => a.id === selectedLogAgentId) || null : null;
 
   // Deep linking: auto-open showcase if ?agentId=... is in query params
   useEffect(() => {
@@ -216,7 +239,7 @@ export default function App() {
       <Header />
 
       <main className="flex-1 overflow-x-hidden">
-        <SummaryDashboard jobs={jobs} tasks={allTasks} agents={agents} />
+        <SummaryDashboard jobs={jobs} tasks={allTasks} agents={agents} relationships={allRelationships} />
         
         <div className="flex gap-5 sm:gap-8 border-b border-black/10 mb-8 sm:mb-12 font-mono text-[10px] uppercase tracking-widest font-bold overflow-x-auto no-scrollbar touch-pan-x items-center">
           <button 
@@ -324,9 +347,9 @@ export default function App() {
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-black/20" size={14} />
                       <input type="text" placeholder="Search by role or capability..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full bg-white border border-black/10 py-3 pl-10 pr-4 text-xs font-mono uppercase tracking-widest focus:border-black transition-colors outline-none h-full" />
                     </div>
-                    <div className="flex bg-black/5 p-1 rounded-sm">
-                      {(['all', 'executor', 'critic'] as const).map((m) => (
-                        <button key={m} onClick={() => setFilterMode(m)} className={`px-4 py-2 text-[8px] font-mono uppercase tracking-widest transition-all ${filterMode === m ? 'bg-black text-white' : 'opacity-40'}`}> {m} </button>
+                    <div className="flex bg-black/5 p-1 rounded-sm overflow-x-auto">
+                      {(['all', 'executor', 'critic', 'simulator'] as const).map((m) => (
+                        <button key={m} onClick={() => setFilterMode(m)} className={`px-3 sm:px-4 py-2 text-[8px] font-mono uppercase tracking-widest transition-all whitespace-nowrap ${filterMode === m ? 'bg-black text-white' : 'opacity-40 hover:opacity-80'}`}> {m} </button>
                       ))}
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -431,9 +454,13 @@ export default function App() {
                        <p className="text-[10px] font-mono uppercase tracking-widest opacity-40">System Architectures // Foundational Blueprints</p>
                     </div>
                  </div>
-                 <ArchetypeSelector onSelect={(id) => {
-                   console.log('Archetype selection persistent signal emitted:', id);
-                 }} />
+                 <ArchetypeSelector
+                   agents={agents}
+                   userId={user?.uid || ''}
+                   onSelect={(id) => {
+                     notify(`Deployed template guild: ${id.replace(/[_-]/g, ' ')}`, 'success');
+                   }}
+                 />
               </section>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 px-2">
@@ -442,7 +469,7 @@ export default function App() {
                      key={agent.id} 
                      agent={agent} 
                      relationships={allRelationships.filter(r => r.sourceId === agent.id || r.targetId === agent.id)} 
-                     onSelect={(a) => setSelectedLogAgent(a)}
+                     onSelect={(a) => setSelectedLogAgentId(a.id)}
                      onShowcase={(a) => setShowcaseAgent(a)}
                      onCompare={(a) => setSelectedForComparison(prev => 
                        prev.some(item => item.id === a.id) 
@@ -452,7 +479,6 @@ export default function App() {
                      selected={selectedForComparison.some(item => item.id === agent.id)}
                    />
                 ))}
-                <ArchetypeSelector onSelect={() => {}} agents={agents} userId={user?.uid || ''} />
               </div>
 
               <AnimatePresence>
@@ -470,12 +496,31 @@ export default function App() {
                   <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
                     <div className="max-w-4xl w-full relative">
                       <button 
-                        onClick={() => setSelectedLogAgent(null)}
+                        onClick={() => setSelectedLogAgentId(null)}
                         className="absolute -top-12 right-0 text-white hover:rotate-90 transition-transform"
+                        aria-label="Close agent profile"
                       >
                         <X size={32} />
                       </button>
-                      <AgentLog agent={selectedLogAgent} tasks={tasks} />
+                      <AgentLog
+                        agent={selectedLogAgent}
+                        agents={agents}
+                        tasks={allTasks}
+                        relationships={allRelationships}
+                        currentUserId={user?.uid}
+                        onNotify={notify}
+                        onIssueQuickDirective={async (agentId, desc) => {
+                          const ok = await handleIssueQuickDirective(agentId, desc);
+                          if (ok) {
+                            setSelectedLogAgentId(null);
+                            setView('swarm');
+                          }
+                          return ok;
+                        }}
+                        onUpdateAgentMode={handleUpdateAgentMode}
+                        onDeleteAgent={handleDeleteAgent}
+                        onDeleted={() => setSelectedLogAgentId(null)}
+                      />
                     </div>
                   </div>
                 )}
@@ -487,19 +532,22 @@ export default function App() {
             <motion.div key="swarm" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
               <SwarmBoard 
                 activeJob={activeJob} 
+                jobs={jobs}
                 tasks={tasks} 
                 agents={agents} 
                 relationships={allRelationships}
                 onStartJob={handleStartJob}
+                onExecuteJob={handleExecuteJob}
+                onCancelJob={handleCancelJob}
+                onRetryTask={handleRetryTask}
+                onSelectJob={(j) => setActiveJob(j)}
                 onRateTask={handleRateTask}
                 currentEnvironment={currentEnvironment}
                 setCurrentEnvironment={setCurrentEnvironment}
                 userRole={activeRole}
-                onExecuteJob={async () => {
-                  if (activeJob) {
-                    await setActiveJob({ ...activeJob, status: 'executing' });
-                  }
-                }}
+                initialGoal={swarmDraft?.goal}
+                initialSelectedAgents={swarmDraft?.agentIds}
+                onConsumeInitial={() => setSwarmDraft(null)}
               />
             </motion.div>
           )}
@@ -509,7 +557,13 @@ export default function App() {
                 <BenchmarkLab 
                   agents={agents}
                   jobs={jobs} 
-                  onSelectJob={(j: any) => { setActiveJob(j); setView('swarm'); }} 
+                  onSelectJob={(j) => { setActiveJob(j); setView('swarm'); }}
+                  onLaunchScenario={(goal, recommendedAgentIds) => {
+                    setActiveJob(null);
+                    setSwarmDraft({ goal, agentIds: recommendedAgentIds });
+                    setView('swarm');
+                    notify('Scenario loaded into Task Swarm.', 'info');
+                  }}
                 />
               </motion.div>
           )}
@@ -632,7 +686,7 @@ export default function App() {
             <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
               <PersonaCreator 
                 onClose={() => setShowCreator(false)} 
-                onSuccess={() => {/* Toast or notification */}}
+                onSuccess={(name) => notify(`Forged new citizen: ${name || 'Agent'}.`, 'success')}
               />
             </div>
           )}
@@ -642,7 +696,10 @@ export default function App() {
           {showImportModal && (
             <BlueprintImportModal 
               onClose={() => setShowImportModal(false)}
-              onSuccess={(newAgent) => setShowcaseAgent(newAgent)}
+              onSuccess={(newAgent) => {
+                setShowcaseAgent(newAgent);
+                notify(`Imported blueprint: ${newAgent.persona_metadata?.name || newAgent.role}.`, 'success');
+              }}
             />
           )}
         </AnimatePresence>
@@ -708,7 +765,7 @@ export default function App() {
           activeRole={activeRole}
           onSimulateRole={setSimulatedRole}
           onInviteCollaborator={handleInviteCollaborator}
-          onUpdateRole={handleUpdateMemberRole}
+          onUpdateMemberRole={handleUpdateMemberRole}
           onRemoveCollaborator={handleRemoveCollaborator}
         />
 
@@ -735,6 +792,8 @@ export default function App() {
           onSkip={handleOnboardingSkip}
           onFinish={handleOnboardingFinish}
         />
+
+        <ToastBanner toasts={toasts} onDismiss={dismissToast} />
       </main>
 
       <footer className="mt-16 sm:mt-24 pt-6 border-t border-black/10 flex flex-col md:flex-row justify-between items-center gap-6">

@@ -47,6 +47,8 @@ Civitas AI implements a **Thin-Server Full-Stack Architecture** designed for hig
   - *Lineage Visualizer (`src/components/LineageVisualizer.tsx`)*: Visualizes multi-generational family trees and mutation drifts.
 * **Dynamic Environment Context Engine (`src/lib/socialDynamics.ts`)**: Modulates agent performance and interaction dynamics based on operational stress states (`Innovation Phase`, `Crunch Time`, `Resource Starved`, `High Ambiguity`, `Maintenance Mode`).
 * **Shared Workspace Synergy Stream (`src/components/PersonaWorkspaceInteraction.tsx`)**: Simulates asynchronous collaboration and SLA synthesis between contrasting archetypes.
+* **Onboarding, Information & Settings System (`src/components/OnboardingStepperModal.tsx`, `src/components/AboutInfoPage.tsx`, `src/components/SettingsModal.tsx`, `src/lib/onboarding.ts`, `src/data/appInfoContent.ts`)**: Guided 5-step onboarding modal persisted in `localStorage`, 3-tab About / Detailed Manual / FAQ accordion, and settings reset controls.
+* **Shared Telemetry & Timestamp Utilities (`src/lib/utils.ts`, `src/components/ToastBanner.tsx`)**: Safe Firestore `Timestamp` parsing, lifecycle stage progression (`initialization → learning → collaboration → leadership → mentorship → legacy`), live swarm metrics (`computeSwarmMetrics`), and non-blocking toast notifications.
 
 ### 2.2 Collective Intelligence & Institutional Tier (`src/lib/`)
 * **Autonomous Delegation Engine (`src/lib/delegationEngine.ts`)**: Evaluates whether an agent should delegate a task based on current workload, task complexity, peer trust, and capability resonance.
@@ -77,38 +79,46 @@ interface AgentCard {
   occupation: string;
   bio: string;
   experience_level: 'junior' | 'mid' | 'senior' | 'staff';
-  mode: 'executor' | 'critic' | 'coordinator';
+  mode: 'executor' | 'critic' | 'simulator';
   skills: string[];
   capability_vector: {
-    technical_depth: number; // [0.05, 0.95]
-    curiosity: number;       // [0.05, 0.95]
-    reliability: number;     // [0.05, 0.95]
-    adaptability: number;    // [0.05, 0.95]
-    creativity: number;      // [0.05, 0.95]
-    leadership?: number;     // [0.05, 0.95]
+    technical_depth?: number; // [0.05, 0.95]
+    curiosity?: number;       // [0.05, 0.95]
+    reliability?: number;     // [0.05, 0.95]
+    adaptability?: number;    // [0.05, 0.95]
+    creativity?: number;      // [0.05, 0.95]
+    leadership?: number;      // [0.05, 0.95]
   };
-  personality: {
-    openness: number;         // 0 - 100
-    conscientiousness: number;// 0 - 100
-    risk_tolerance: number;   // 0 - 100
-    extraversion: number;     // 0 - 100
-    agreeableness: number;    // 0 - 100
+  persona_metadata?: {
+    name: string;
+    age: number;
+    occupation: string;
+    bio: string;
+    tech_proficiency: number; // 0 - 100
+    personality: {
+      openness: number;         // 0 - 100
+      conscientiousness: number;// 0 - 100
+      risk_tolerance: number;   // 0 - 100
+      extraversion?: number;    // 0 - 100
+      agreeableness?: number;   // 0 - 100
+    };
   };
-  reputation: number;        // integer
-  trustScore: number;        // [0.0, 1.0]
-  level: number;             // integer (1 - 20+)
-  exp: number;               // integer
-  skill_points: number;      // integer
-  lineage: {
+  reputation?: number;       // 1 - 100
+  reputation_tokens?: number;// Market bidding balance
+  trustScore?: number;       // 0 - 100
+  level?: number;            // integer (1 - 20+)
+  exp?: number;              // integer
+  skill_points?: number;     // integer
+  lifecycle_stage?: 'initialization' | 'learning' | 'collaboration' | 'leadership' | 'mentorship' | 'legacy';
+  lineage?: {
     generation: number;      // 1-indexed
     parent_id?: string;
-    offspring_count: number;
-    mutations: string[];
+    mutations?: string[];
   };
   behavior_rules: string[];
-  userId: string;            // Document owner
-  createdAt: Timestamp;      // Immutable serverTimestamp
-  updatedAt: Timestamp;      // serverTimestamp
+  ownerId: string;           // Document owner
+  createdAt: Timestamp;      // <= request.time
+  updatedAt: Timestamp;      // <= request.time
 }
 ```
 
@@ -117,9 +127,10 @@ interface AgentCard {
 interface SwarmJob {
   id: string;
   goal: string;
-  status: 'planning' | 'in_progress' | 'completed' | 'failed';
-  selected_agent_ids: string[];
-  environment: 'standard' | 'crunch_time' | 'innovation_phase' | 'resource_starved' | 'high_ambiguity' | 'maintenance_mode';
+  teamId: string;
+  status: 'planning' | 'executing' | 'synthesizing' | 'completed' | 'failed';
+  max_iterations: number;
+  current_iteration: number;
   userId: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -130,24 +141,25 @@ interface SwarmJob {
 ```typescript
 interface SwarmTask {
   id: string;
+  jobId: string;
+  userId: string;
   description: string;
   type: string;
   assigned_agents: string[];
-  status: 'pending' | 'running' | 'done' | 'failed';
-  dependencies: string[];    // Task IDs that must be 'done' first
-  input?: string;
-  output?: string;
-  critique?: {
-    score: number;
-    issues: Array<{ severity: string; category: string; description: string; location?: string }>;
-    recommendations: string[];
-    risk_flags: Array<{ level: string; description: string }>;
+  status: 'pending' | 'in_progress' | 'done' | 'failed' | 'iterating';
+  dependencies: string[];    // Remapped Firestore task IDs that must be 'done' first
+  input: Record<string, any>;
+  output?: {
+    artifact_path?: string;
+    content?: string;
+    error?: string;
+    userRating?: { type: 'up' | 'down'; ratedAt: string; userId: string };
   };
-  complexity: number;        // 1 - 5
+  confidence?: number;       // [0, 1]
+  complexity?: number;
   routing_tags: string[];
-  claimedBy?: string;        // Agent ID
-  claimedAt?: Timestamp;
-  completedAt?: Timestamp;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
 }
 ```
 
@@ -282,13 +294,17 @@ $$\text{Generation}_{\text{child}} = \text{Generation}_{\text{parent}} + 1$$
 
 The application enforces defense-in-depth via Firestore Security Rules (`firestore.rules`) and server-side request sanitization.
 
-### 6.1 Data Invariants
-1. **Ownership Enforcement**: Every write operation requires authenticated credentials (`request.auth != null`). Agents, jobs, relationships, and institutions can only be modified by their owning `userId`.
-2. **Immutable System Fields**: Client writes cannot tamper with `userId`, `createdAt`, `lineage.generation`, or `parent_id`.
-3. **Bound Verification**: All capability vector entries must be numeric values in $[0.0, 1.0]$.
-4. **Hierarchical Task Authorization**: Tasks inherit permissions from their parent Job document.
-5. **ID Sanitization**: All entity identifiers must match the regex `^[a-zA-Z0-9_\-]+$`.
-6. **Timestamp Integrity**: All timestamp fields (`createdAt`, `updatedAt`) are enforced using `request.time`.
+### 6.1 Enforced Rules & Known Hardening Backlog
+Enforced today in `firestore.rules`:
+1. **Authentication Gate**: Catch-all deny at root; all reads/writes require `request.auth != null`.
+2. **Ownership Checks**: `jobs` require `userId == request.auth.uid`; `tasks` inherit parent job ownership; `agents` require `ownerId == request.auth.uid` on create and delete (and owner or `'system'` on update).
+3. **Field Whitelists & Enum Bounds**: `agents` allow `mode in ['executor', 'critic', 'simulator', 'agent']`, `skills.size() <= 100`, `role.size() <= 200`; `jobs` allow `status in ['planning', 'executing', 'synthesizing', 'completed', 'failed']`; `tasks` allow `status in ['pending', 'in_progress', 'done', 'failed', 'iterating']`.
+4. **ID Sanitization**: `isValidId` validates `^[a-zA-Z0-9_\-]+$` (max 128 chars).
+5. **Timestamp Upper Bound**: `createdAt <= request.time` and `updatedAt <= request.time` on validated entities.
+
+Tracked hardening backlog in **[ROADMAP.md](./ROADMAP.md)**:
+* Scope `institutions` and `workspaces` writes to owners/members instead of any signed-in user.
+* Scope `relationships` `allow list` to `resource.data.userId == request.auth.uid` (client listener already filters by `userId`).
 
 ### 6.2 The "Dirty Dozen" Threat Mitigation Matrix
 
@@ -331,7 +347,7 @@ To prevent API quota exhaustion on Google Gemini endpoints, `server.ts` enforces
 
 The architecture is continuously verified by automated checks:
 1. **Type Soundness**: `npm run lint` (`tsc --noEmit`) validates zero type regressions.
-2. **Automated Unit & Invariant Suite**: `npm test` runs 53 tests across 8 test suites covering:
+2. **Automated Unit & Invariant Suite**: `npm test` runs 62 tests across 10 test suites covering:
    - Capability vector delta calculations and mathematical clamping (`CapabilityEngine.test.ts`)
    - Sociometric bonding, trust decay, and environmental modifiers (`SocialDynamics.test.ts`)
    - Security invariants and Dirty Dozen rejections (`SecurityInvariants.test.ts`)
@@ -340,5 +356,7 @@ The architecture is continuously verified by automated checks:
    - AI decomposition schema contract validation (`DecomposeSchema.test.ts`)
    - Collective intelligence, peer delegation, and market bidding (`CollectiveIntelligenceAndInstitutions.test.ts`)
    - UI component rendering and event dispatch (`AgentCardItem.test.tsx`)
+   - Onboarding stepper persistence, About/Manual/FAQ tabs, and accordion behavior (`OnboardingAndInfo.test.tsx`)
+   - Lifecycle stage alignment, Firestore timestamp parsing, live metrics, and BenchmarkLab flows (`UtilsAndBenchmark.test.tsx`)
 3. **Production Bundling**: `npm run build` compiles the React frontend to `dist/` and bundles `server.ts` into a self-contained CommonJS binary at `dist/server.cjs` via esbuild.
 

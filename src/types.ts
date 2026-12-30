@@ -144,8 +144,14 @@ export interface SwarmTask {
   assigned_agents: string[]; // Agent IDs
   input: Record<string, any>;
   output?: {
-    artifact_path: string;
+    artifact_path?: string;
     content?: string;
+    error?: string;
+    userRating?: {
+      type: 'up' | 'down';
+      ratedAt: string;
+      userId: string;
+    };
   };
   status: TaskStatus;
   routing_tags: string[];

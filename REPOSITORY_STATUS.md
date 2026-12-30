@@ -14,34 +14,39 @@
 | Area | Status | Evidence |
 | :--- | :--- | :--- |
 | **Visibility** | UNKNOWN | Workspace runs in container without local `.git` directory metadata to verify remote repository privacy state directly. |
-| **Implementation** | Built | Fully implemented React 19 frontend (D3 physics graph, radar charts, lineage trees) paired with an Express 4.21 backend server and Firestore persistence layer. |
-| **Functionality** | Working | Dev server and reverse proxy active on port 3000/8080 (`/api/health` returns `HTTP 200`); `npm run build` and esbuild server bundling (`dist/server.cjs`) compile cleanly with zero errors. |
-| **README** | Accurate | Correctly documents the tech stack, setup instructions, architecture summary, and environment variables. Matches existing source code. |
-| **Architecture** | Accurate | `ARCHITECTURE.md` comprehensively models the live codebase (data schemas, rate limiter, transaction claiming, mathematical bounds, and telemetry). |
+| **Implementation** | Built | React 19 frontend (D3 physics graph, radar charts, lineage trees, 5-step onboarding stepper, 3-tab About/Manual/FAQ, Settings modal, Swarm Board job controls) paired with an Express 4.21 backend server and Firestore persistence layer. |
+| **Functionality** | Working | P0/P1 audit issues resolved: fixed `WorkspaceInviteModal` role callback, `ArchetypeSelector` duplicate/wiring bug, Firestore-persisted execution lifecycle with Cancel/Retry/Export, task dependency ID remapping, transactional token settlement, live telemetry metrics, and non-blocking toast notifications. |
+| **README** | Accurate | Matches live code, onboarding/manual system, API routes, test count, and links to `ROADMAP.md`. |
+| **Architecture** | Accurate | `ARCHITECTURE.md` synchronized with actual `firestore.rules` schemas, enums, lifecycle stages, and pending hardening backlog. |
 | **Tags** | UNKNOWN | Git history and release tags cannot be queried directly from the workspace container due to absence of local `.git` folder. |
-| **Tests / CI** | Strong | **Tests**: 53 automated Vitest tests pass across 8 test suites (100% pass rate). **CI**: `.github/workflows/ci.yml` pipeline configured with standard GitHub Actions (`checkout@v4`, `setup-node@v4`, lint, test, build). |
-| **Security** | Solid | `GEMINI_API_KEY` strictly isolated server-side; sliding-window rate limiter (30 req/min); strict input sanitization; 12 security invariant tests verified. |
-| **Demo** | Live | Active Cloud Run deployments running at development and preview URLs (`https://ais-dev-xrxugj6id2amtwgeezq5yi-56044438869.europe-west2.run.app`). |
-| **Installable / Published** | Installable (Not Published) | Configured as a private application (`"private": true` in `package.json`). Dockerfile and docker-compose configurations are present and ready for local containerized execution. |
-| **Portfolio** | High Value | Demonstrates advanced full-stack skills: AI orchestration, D3 data visualization, evolutionary capability algorithms, multi-tenant security rules, and comprehensive testing. |
+| **Tests / CI** | Strong | **Tests**: 62 automated Vitest tests across 10 test suites (including onboarding/manual/FAQ and lifecycle/metrics/BenchmarkLab coverage). **CI**: `.github/workflows/ci.yml` configured for lint, test, and build. |
+| **Security** | Moderate–Solid | `GEMINI_API_KEY` isolated server-side; sliding-window rate limiter (30 req/min); input sanitization; tenant-scoped `jobs`, `tasks`, and `relationships` queries; pending rule tightening for `institutions`, `workspaces`, and `relationships` list tracked in `ROADMAP.md`. |
+| **Demo** | Live | Active Cloud Run development and preview deployments. |
+| **Installable / Published** | Installable (Not Published) | Private application (`"private": true` in `package.json`). Dockerfile and docker-compose configurations present. |
+| **Portfolio** | High Value | Demonstrates full-stack AI orchestration, D3 visualization, transactional Firestore state management, guided onboarding/documentation UX, and automated testing. |
 
 ---
 
 ## Risks
 
-1. **In-Memory Rate Limiting**: The sliding-window rate limiter in `server.ts` uses an in-memory `Map`, which does not synchronize across multi-replica or auto-scaled server instances.
-2. **Missing Local Git Metadata**: The workspace container lacks a `.git` metadata folder, making branch provenance and release tag history unverifiable from within the container filesystem.
+1. **In-Memory Rate Limiting**: The sliding-window rate limiter in `server.ts` uses an in-memory `Map`, which does not synchronize across multi-replica deployments.
+2. **Permissive Rules on Shared Collections**: `institutions`, `workspaces`, and `relationships` `allow list` rules currently permit any authenticated user; owner/member scoping is tracked in `ROADMAP.md`.
+3. **TypeScript Strictness**: `tsconfig.json` does not yet enable `strict: true` / `strictNullChecks: true`.
+4. **Missing Local Git Metadata**: Container lacks a `.git` folder, making branch/tag history unverifiable internally.
 
 ---
 
 ## Recommended fixes
 
-1. **Externalize Rate Limiter State for Scale**: Replace the in-memory rate-limiter store in `server.ts` with Redis or Firestore if deploying behind a multi-container horizontal load balancer.
-2. **Automated E2E Testing**: Introduce Playwright or Cypress tests to automate end-to-end browser interactions across the D3 force graph and persona workspace panels.
-3. **OpenTelemetry Integration**: Export backend structured log metrics to an external telemetry aggregator (e.g. Google Cloud Trace or Datadog).
+See **[ROADMAP.md](./ROADMAP.md)** for the complete prioritized backlog. Highest-value remaining items:
+1. Harden `firestore.rules` for `institutions`, `workspaces`, and `relationships` list queries.
+2. Enable TypeScript `strict` mode incrementally and eliminate remaining `any` types.
+3. Add an optional server-side `/api/swarm/synthesize` endpoint for unified multi-task executive summaries.
+4. Externalize rate-limiter state (Redis or shared store) for horizontal scaling.
+5. Add Playwright end-to-end tests covering auth flows, onboarding, scenario launch, and task swarm controls.
 
 ---
 
 ## Final verdict
 
-**Civitas AI is ready to be showcased in a technical portfolio.** The repository contains a working, highly sophisticated full-stack multi-agent simulation with robust automated test coverage (53/53 tests passing), server-side AI key isolation, D3 physics visualizers, and clean architecture documentation. Addressing the minor CI workflow version tag will make it a production-grade portfolio project.
+**Civitas AI is ready to be showcased in a technical portfolio.** The code review fixes eliminated all dead controls, broken Firestore writes, stale token overwrites, blocking `alert()` calls, and hardcoded telemetry placeholders, while adding a responsive onboarding guide, manual, FAQ, and clear engineering roadmap.

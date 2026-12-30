@@ -83,6 +83,12 @@ Simulates real-world operational stressors that dynamically modulate agent capab
 * Drag-and-drop blueprint importing with schema validation.
 * Standalone public showcase modal with deep-link sharing.
 
+### 10. Guided Onboarding, Manual, FAQ & Operational Controls
+* 5-step **Onboarding Stepper Guide** with progress tracking, keyboard navigation, skip/finish controls, and `localStorage`-persisted replay reset from Settings.
+* **About / Information Page** with three tabs: **Overview**, **Detailed Manual** (workflows, inline architecture diagrams, best practices), and filterable **FAQ Accordion**.
+* **Swarm Board** lifecycle controls: job history switcher, explicit **Start Execution** / **Stop Run** / **Retry**, **Auto-Execute** toggle, scenario pre-loading from Benchmarks, and one-click **Export Markdown Report**.
+* Non-blocking toast notification system replacing browser alerts across all workflows.
+
 ---
 
 ## 🛠️ System Architecture
@@ -158,7 +164,7 @@ npm run dev
 Open `http://localhost:3000` in your browser.
 
 ### Running Tests
-Execute the Vitest test suite (53 automated tests across 8 test suites):
+Execute the Vitest test suite (62 automated tests across 10 test suites):
 ```bash
 npm test
 ```
@@ -188,6 +194,7 @@ This repository follows a strict **One fact → One authoritative location** doc
 | **Development & Testing** | **[CONTRIBUTING.md](./CONTRIBUTING.md)** | Contribution standards, test authoring, code conventions, and build workflows |
 | **Security Policy & Invariants** | **[SECURITY.md](./SECURITY.md)** | Security architecture, vulnerability reporting, and access control policies |
 | **AI Agent Runtime Context** | **[.llm-context/context.md](./.llm-context/context.md)** | Technical context, container constraints, and file organization for AI coding agents |
+| **Engineering Roadmap** | **[ROADMAP.md](./ROADMAP.md)** | Prioritized code review findings, completed fixes, and upcoming backlog |
 
 ---
 

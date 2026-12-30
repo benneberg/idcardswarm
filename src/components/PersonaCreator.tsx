@@ -4,9 +4,11 @@ import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserPlus, Save, X, Sparkles, ChevronRight, ChevronLeft, User, Briefcase, Compass, Cpu } from 'lucide-react';
 
+import type { AgentMode } from '../types';
+
 interface Props {
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (createdName?: string) => void;
 }
 
 const STEPS = [
@@ -32,6 +34,7 @@ export const PersonaCreator: React.FC<Props> = ({ onClose, onSuccess }) => {
     motivations: '',
     pain_points: '',
     experience: 'mid' as 'junior' | 'mid' | 'senior' | 'staff',
+    mode: 'executor' as AgentMode,
     tech_proficiency: 50,
     personality: {
       openness: 50,
@@ -100,8 +103,8 @@ export const PersonaCreator: React.FC<Props> = ({ onClose, onSuccess }) => {
 
       await addDoc(collection(db, 'agents'), {
         role: formData.role || formData.occupation,
-        mode: 'simulator',
-        skills: [...motivationsArr, formData.occupation],
+        mode: formData.mode,
+        skills: [...motivationsArr, formData.occupation].filter(Boolean),
         experience_level: formData.experience,
         behavior_rules: [`Operate as ${formData.name}`, 'Maintain ecosystem consistency'],
         ownerId: auth.currentUser.uid,
@@ -145,7 +148,7 @@ export const PersonaCreator: React.FC<Props> = ({ onClose, onSuccess }) => {
         context_budget: 4000,
         weaknesses: ['New entity baseline']
       });
-      onSuccess();
+      onSuccess(formData.name || formData.role || formData.occupation);
       onClose();
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'agents');
@@ -300,6 +303,28 @@ export const PersonaCreator: React.FC<Props> = ({ onClose, onSuccess }) => {
 
                   {currentStep === 1 && (
                     <div className="space-y-8">
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-mono uppercase font-bold tracking-widest">Operational Mode</label>
+                        <div className="grid grid-cols-3 gap-3">
+                          {([
+                            { id: 'executor', label: 'Executor', desc: 'Claims & builds tasks' },
+                            { id: 'critic', label: 'Critic', desc: 'Reviews & scores work' },
+                            { id: 'simulator', label: 'Simulator', desc: 'Audience persona' }
+                          ] as const).map(opt => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setFormData({ ...formData, mode: opt.id })}
+                              className={`p-3 border-2 text-left transition-all ${
+                                formData.mode === opt.id ? 'bg-black text-white border-black' : 'bg-white border-black/10 hover:border-black/40'
+                              }`}
+                            >
+                              <div className="font-mono text-[10px] uppercase font-bold tracking-widest">{opt.label}</div>
+                              <div className={`font-mono text-[8px] mt-1 ${formData.mode === opt.id ? 'text-white/70' : 'text-black/45'}`}>{opt.desc}</div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                       <div className="space-y-2">
                         <label className="text-[10px] font-mono uppercase font-bold tracking-widest">Simulation Complexity</label>
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

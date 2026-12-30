@@ -72,6 +72,8 @@ npx vitest run src/test/SecurityInvariants.test.ts
 * **`SwarmExecution.test.ts`**: DAG task dependency resolution, cycle breaking, and status tracking.
 * **`DecomposeSchema.test.ts`**: Zod and API schema contract validation for AI proxy endpoints.
 * **`CollectiveIntelligenceAndInstitutions.test.ts`**: Autonomous peer delegation, institutional cultural DNA buffs, and market bidding.
+* **`OnboardingAndInfo.test.tsx`**: Onboarding stepper progression, skip/reset persistence, 3-tab About/Manual/FAQ views, and accordion toggling.
+* **`UtilsAndBenchmark.test.tsx`**: Lifecycle stage progression, safe Firestore timestamp parsing, live swarm metrics, and BenchmarkLab run/launch wiring.
 
 ### Testing Rules
 1. **No Code Without Tests**: Any modification to capability calculations, relationship dynamics, security rules, or server endpoints must be accompanied by unit tests.
@@ -108,7 +110,7 @@ npx vitest run src/test/SecurityInvariants.test.ts
 Before submitting a pull request, ensure all of the following checks pass:
 
 - [ ] `npm run lint` completes with zero TypeScript errors.
-- [ ] `npm test` runs and all 53+ test cases pass.
+- [ ] `npm test` runs and all 62+ test cases pass.
 - [ ] `npm run build` succeeds without bundle or compilation warnings.
 - [ ] No secrets or `.env` files are committed.
 - [ ] Any new architectural invariants or schemas are reflected in `ARCHITECTURE.md`.

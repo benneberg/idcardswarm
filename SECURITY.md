@@ -23,13 +23,13 @@ Civitas AI employs a multi-tiered security model designed to defend against unau
   - JSON body parser restricted to a 1MB maximum envelope.
 
 ### 3. Database Security & Access Control (Firestore Rules)
-All read and write access to Google Cloud Firestore is governed by hardened security rules (`firestore.rules`):
-* **Authentication Requirement**: All write operations strictly require authenticated Firebase credentials (`request.auth != null`).
-* **Multi-Tenant Isolation**: Agents, jobs, relationships, institutions, and workspaces enforce `userId == request.auth.uid`. Cross-tenant mutations are categorically denied.
-* **Immutable System Fields**: Client writes cannot tamper with audit fields: `userId`, `createdAt`, `lineage.generation`, or `parent_id`.
-* **Mathematical Bound Enforcement**: Capability vector traits must be numeric values in $[0.0, 1.0]$. Evaluation scores are strictly bounded within $[0.0, 1.0]$.
-* **Role Restrictions**: Agent operational mode is constrained to the enum `['executor', 'critic', 'coordinator']`. Unauthorized escalation to arbitrary roles is denied.
-* **Hierarchical Task Authorization**: Tasks inherit permissions from their parent Job document; orphan tasks or tasks detached from owned jobs are rejected.
+All read and write access to Google Cloud Firestore is governed by `firestore.rules`:
+* **Authentication Requirement**: Root catch-all denies unauthenticated access (`request.auth != null`).
+* **Tenant Isolation (Jobs & Tasks)**: `jobs` enforce `userId == request.auth.uid`; `tasks` inherit ownership checks from their parent `jobs/{jobId}` document.
+* **Agent Ownership**: `agents` enforce `ownerId == request.auth.uid` on create and delete (owner or `'system'` on update).
+* **Field & Enum Bounds**: Agent `mode` is restricted to `['executor', 'critic', 'simulator', 'agent']`, `skills.size() <= 100`, `role.size() <= 200`; `jobs.status` and `tasks.status` enforce strict enums.
+* **Relationship Query Scoping**: Client listeners query `relationships` filtered by `userId == request.auth.uid`, and new relationship writes persist `userId`.
+* **Pending Rule Hardening**: Tightening `institutions`, `workspaces`, and `relationships` `allow list` rules to owner/member-only predicates is tracked in **[ROADMAP.md](./ROADMAP.md)**.
 
 ---
 
