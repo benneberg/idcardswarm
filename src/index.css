@@ -15,11 +15,23 @@
 
 @layer components {
   .editorial-shadow {
-    box-shadow: 12px 12px 0px 0px rgba(0, 0, 0, 1);
+    box-shadow: 6px 6px 0px 0px rgba(0, 0, 0, 1);
+  }
+
+  @media (min-width: 640px) {
+    .editorial-shadow {
+      box-shadow: 12px 12px 0px 0px rgba(0, 0, 0, 1);
+    }
   }
   
   .editorial-shadow-sm {
-    box-shadow: 4px 4px 0px 0px rgba(0, 0, 0, 1);
+    box-shadow: 3px 3px 0px 0px rgba(0, 0, 0, 1);
+  }
+
+  @media (min-width: 640px) {
+    .editorial-shadow-sm {
+      box-shadow: 4px 4px 0px 0px rgba(0, 0, 0, 1);
+    }
   }
 
   .editorial-border {
@@ -28,7 +40,7 @@
 }
 
 .editorial-container {
-  @apply bg-[#F7F4F0] min-h-screen p-6 md:p-10 lg:p-12 border-[12px] border-white;
+  @apply bg-[#F7F4F0] min-h-screen p-3 sm:p-6 md:p-10 lg:p-12 border-[6px] sm:border-[10px] md:border-[12px] border-white overflow-x-clip;
 }
 
 .card-executor { @apply bg-white; }

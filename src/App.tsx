@@ -22,7 +22,19 @@ import { AgentShowcaseModal } from './components/AgentShowcaseModal.tsx';
 import { BlueprintImportModal } from './components/BlueprintImportModal.tsx';
 import { InstitutionGuildsModal } from './components/InstitutionGuildsModal.tsx';
 import { WorkspaceInviteModal } from './components/WorkspaceInviteModal.tsx';
+import { OnboardingStepperModal } from './components/OnboardingStepperModal.tsx';
+import { AboutInfoPage } from './components/AboutInfoPage.tsx';
+import { SettingsModal } from './components/SettingsModal.tsx';
 import { USER_PERSONAS, UserPersona } from './data/userPersonas.ts';
+import { AppViewTarget } from './data/appInfoContent.ts';
+import {
+  OnboardingState,
+  getOnboardingState,
+  hasCompletedOnboarding,
+  markOnboardingCompleted,
+  resetOnboardingState,
+  saveOnboardingProgress,
+} from './lib/onboarding.ts';
 import { spawnOffspring } from './lib/agentService.ts';
 import { 
   onAuthStateChanged, 
@@ -33,7 +45,7 @@ import {
 import { auth } from './lib/firebase.ts';
 import type { AgentCard } from './types.ts';
 import { motion, AnimatePresence } from 'motion/react';
-import { Users, ClipboardList, Settings, Loader2, Share2, X, Search, Plus, AlertCircle, GitBranch, BookOpen, Upload, SlidersHorizontal, RotateCcw, Shield, UserCheck } from 'lucide-react';
+import { Users, ClipboardList, Settings, Loader2, Share2, X, Search, Plus, AlertCircle, GitBranch, BookOpen, Upload, SlidersHorizontal, RotateCcw, Shield, UserCheck, HelpCircle } from 'lucide-react';
 
 // Modular Hooks
 import { useAgentRegistry } from './hooks/useAgentRegistry';
@@ -41,7 +53,7 @@ import { useSwarmManager } from './hooks/useSwarmManager';
 import { getLifecycleStage } from './lib/utils';
 
 export default function App() {
-  const [view, setView] = useState<'agents' | 'swarm' | 'jobs' | 'visualizer' | 'insights' | 'blueprint'>('agents');
+  const [view, setView] = useState<AppViewTarget>('agents');
   const [user, setUser] = useState<any>(null);
   const [legacyAgent, setLegacyAgent] = useState<AgentCard | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -51,6 +63,10 @@ export default function App() {
   const [showImportModal, setShowImportModal] = useState(false);
   const [showGuildsModal, setShowGuildsModal] = useState(false);
   const [showWorkspaceModal, setShowWorkspaceModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [onboardingState, setOnboardingState] = useState<OnboardingState>(() => getOnboardingState());
+  const [onboardingStep, setOnboardingStep] = useState<number>(() => getOnboardingState().lastStep || 0);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
   const [showcaseAgent, setShowcaseAgent] = useState<AgentCard | null>(null);
   const [selectedLogAgent, setSelectedLogAgent] = useState<AgentCard | null>(null);
   const [selectedForComparison, setSelectedForComparison] = useState<AgentCard[]>([]);
@@ -114,6 +130,41 @@ export default function App() {
     }
   }, [agents]);
 
+  // Auto-open onboarding stepper once for first-time authenticated users
+  useEffect(() => {
+    if (user && !registryLoading && !hasCompletedOnboarding()) {
+      setShowOnboarding(true);
+    }
+  }, [user, registryLoading]);
+
+  const handleOnboardingStepChange = (step: number) => {
+    setOnboardingStep(step);
+    saveOnboardingProgress(step);
+  };
+
+  const handleOnboardingSkip = () => {
+    const nextState = markOnboardingCompleted(true);
+    setOnboardingState(nextState);
+    setShowOnboarding(false);
+  };
+
+  const handleOnboardingFinish = (targetView?: AppViewTarget) => {
+    const nextState = markOnboardingCompleted(false);
+    setOnboardingState(nextState);
+    setShowOnboarding(false);
+    if (targetView) {
+      setView(targetView);
+    }
+  };
+
+  const handleReplayOnboarding = () => {
+    const resetState = resetOnboardingState();
+    setOnboardingState(resetState);
+    setOnboardingStep(0);
+    setShowSettingsModal(false);
+    setShowOnboarding(true);
+  };
+
   const filteredAgents = agents
     .filter(a => filterMode === 'all' || a.mode === filterMode)
     .filter(a => {
@@ -167,54 +218,61 @@ export default function App() {
       <main className="flex-1 overflow-x-hidden">
         <SummaryDashboard jobs={jobs} tasks={allTasks} agents={agents} />
         
-        <div className="flex gap-8 border-b border-black/10 mb-12 font-mono text-[10px] uppercase tracking-widest font-bold overflow-x-auto no-scrollbar touch-pan-x">
+        <div className="flex gap-5 sm:gap-8 border-b border-black/10 mb-8 sm:mb-12 font-mono text-[10px] uppercase tracking-widest font-bold overflow-x-auto no-scrollbar touch-pan-x items-center">
           <button 
             onClick={() => setView('agents')}
-            className={`pb-4 border-b-2 transition-all shrink-0 flex items-center gap-2 ${view === 'agents' ? 'border-black opacity-100' : 'border-transparent opacity-40'}`}
+            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'agents' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
           >
             <Users size={12} />
             Agent Directory
           </button>
           <button 
             onClick={() => setView('swarm')}
-            className={`pb-4 border-b-2 transition-all shrink-0 flex items-center gap-2 ${view === 'swarm' ? 'border-black opacity-100' : 'border-transparent opacity-40'}`}
+            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'swarm' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
           >
             <ClipboardList size={12} />
             Task Swarm
           </button>
           <button 
             onClick={() => setView('jobs')}
-            className={`pb-4 border-b-2 transition-all shrink-0 flex items-center gap-2 ${view === 'jobs' ? 'border-black opacity-100' : 'border-transparent opacity-40'}`}
+            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'jobs' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
           >
             <Settings size={12} />
             Benchmarks
           </button>
           <button 
             onClick={() => setView('visualizer')}
-            className={`pb-4 border-b-2 transition-all shrink-0 flex items-center gap-2 ${view === 'visualizer' ? 'border-black opacity-100' : 'border-transparent opacity-40'}`}
+            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'visualizer' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
           >
             <Share2 size={12} />
             System Map
           </button>
           <button 
             onClick={() => setView('insights')}
-            className={`pb-4 border-b-2 transition-all shrink-0 flex items-center gap-2 ${view === 'insights' ? 'border-black opacity-100' : 'border-transparent opacity-40'}`}
+            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'insights' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
           >
             <Users size={12} />
             User Insights
           </button>
           <button 
             onClick={() => setView('blueprint')}
-            className={`pb-4 border-b-2 transition-all shrink-0 flex items-center gap-2 ${view === 'blueprint' ? 'border-black opacity-100' : 'border-transparent opacity-40'}`}
+            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'blueprint' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
           >
             <BookOpen size={12} />
             Simulation Specs
           </button>
+          <button 
+            onClick={() => setView('about')}
+            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'about' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
+          >
+            <HelpCircle size={12} />
+            About
+          </button>
 
-          <div className="ml-auto flex items-center gap-3 pb-3 shrink-0">
+          <div className="ml-auto flex items-center gap-2 sm:gap-3 pb-3 shrink-0">
             <button
               onClick={() => setShowGuildsModal(true)}
-              className="px-3 py-1.5 border border-black bg-white hover:bg-stone-100 transition-colors flex items-center gap-1.5 text-[9px] font-mono font-bold uppercase tracking-wider text-indigo-900 shadow-sm"
+              className="px-3 py-1.5 border border-black bg-white hover:bg-stone-100 transition-colors flex items-center gap-1.5 text-[9px] font-mono font-bold uppercase tracking-wider text-indigo-900 shadow-sm whitespace-nowrap"
               title="View Institutional Culture & Guild Memory Vectors"
             >
               <Shield size={12} className="text-indigo-600" />
@@ -222,18 +280,26 @@ export default function App() {
             </button>
             <button
               onClick={() => setShowWorkspaceModal(true)}
-              className="px-3 py-1.5 border border-black bg-black text-white hover:bg-zinc-800 transition-colors flex items-center gap-1.5 text-[9px] font-mono font-bold uppercase tracking-wider shadow-sm"
+              className="px-3 py-1.5 border border-black bg-black text-white hover:bg-zinc-800 transition-colors flex items-center gap-1.5 text-[9px] font-mono font-bold uppercase tracking-wider shadow-sm whitespace-nowrap"
               title="Manage Workspace Collaborators & RBAC"
             >
               <UserCheck size={12} />
               <span>Team ({collaborators.length})</span>
-              <span className={`px-1.5 py-0.2 rounded text-[8px] uppercase ${
+              <span className={`px-1.5 py-0.5 rounded text-[8px] uppercase ${
                 activeRole === 'admin' ? 'bg-amber-400 text-black font-bold' :
                 activeRole === 'contributor' ? 'bg-blue-400 text-black font-bold' :
                 'bg-zinc-600 text-white'
               }`}>
                 {activeRole}
               </span>
+            </button>
+            <button
+              onClick={() => setShowSettingsModal(true)}
+              className="p-1.5 border border-black bg-white hover:bg-stone-100 transition-colors flex items-center justify-center text-black shadow-sm"
+              title="Settings & Onboarding Guide"
+              aria-label="Open settings"
+            >
+              <Settings size={13} />
             </button>
           </div>
         </div>
@@ -248,8 +314,8 @@ export default function App() {
               className="space-y-8"
             >
               <div className="flex justify-between items-end">
-                <div className="max-w-4xl border-l-4 border-black pl-6 ml-2">
-                  <p className="text-4xl font-serif leading-tight mb-4 tracking-tight">
+                <div className="max-w-4xl border-l-4 border-black pl-4 sm:pl-6 ml-0 sm:ml-2 min-w-0">
+                  <p className="text-2xl sm:text-3xl md:text-4xl font-serif leading-tight mb-4 tracking-tight">
                     Monitor agent intelligence and evolutionary <span className="underline underline-offset-8 decoration-1">patterns</span> within the ecosystem.
                   </p>
                   <p className="text-[10px] font-mono uppercase tracking-[0.2em] mb-4 opacity-40 italic">Agent Status: {agents.length} Active Profiles</p>
@@ -357,7 +423,7 @@ export default function App() {
                 </div>
               </div>
 
-              <section className="bg-stone-50 p-12 border-2 border-black/5 editorial-shadow-sm">
+              <section className="bg-stone-50 p-5 sm:p-8 md:p-12 border-2 border-black/5 editorial-shadow-sm">
                  <div className="flex items-center gap-4 mb-10">
                     <div className="w-10 h-10 bg-black text-white flex items-center justify-center font-serif italic text-xl">I</div>
                     <div>
@@ -450,12 +516,12 @@ export default function App() {
 
           {view === 'visualizer' && (
             <motion.div key="visualizer" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
-              <div className="border border-black/10 p-12 bg-white editorial-shadow mb-12">
-                <h2 className="text-4xl font-serif mb-6 leading-tight">Sociometric Graph & DNA Mapping</h2>
-                <p className="text-xs font-mono uppercase tracking-widest opacity-40 mb-12 max-w-xl leading-relaxed">
+              <div className="border border-black/10 p-4 sm:p-8 md:p-12 bg-white editorial-shadow mb-12 overflow-hidden">
+                <h2 className="text-2xl sm:text-4xl font-serif mb-4 sm:mb-6 leading-tight">Sociometric Graph &amp; DNA Mapping</h2>
+                <p className="text-xs font-mono uppercase tracking-widest opacity-40 mb-6 sm:mb-12 max-w-xl leading-relaxed">
                   Visualization of the emergent trust networks between agent identities. Mapping cognitive resonance across {agents.length} nodes via {allRelationships.length} edges.
                 </p>
-                <div className="h-[600px] bg-black/5 rounded-sm relative overflow-hidden flex items-center justify-center">
+                <div className="min-h-[420px] sm:min-h-[600px] bg-black/5 rounded-sm relative overflow-hidden">
                   <SwarmVisualizer agents={agents} relationships={allRelationships} tasks={allTasks} />
                 </div>
               </div>
@@ -545,6 +611,20 @@ export default function App() {
               <SwarmMethodologyGuide />
             </motion.div>
           )}
+
+          {view === 'about' && (
+            <motion.div
+              key="about"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+            >
+              <AboutInfoPage
+                onStartOnboarding={handleReplayOnboarding}
+                onNavigateView={(target) => setView(target)}
+              />
+            </motion.div>
+          )}
         </AnimatePresence>
 
         <AnimatePresence>
@@ -631,15 +711,51 @@ export default function App() {
           onUpdateRole={handleUpdateMemberRole}
           onRemoveCollaborator={handleRemoveCollaborator}
         />
+
+        <SettingsModal
+          isOpen={showSettingsModal}
+          onClose={() => setShowSettingsModal(false)}
+          onboardingState={onboardingState}
+          activeRole={activeRole}
+          onReplayOnboarding={handleReplayOnboarding}
+          onOpenAbout={() => {
+            setShowSettingsModal(false);
+            setView('about');
+          }}
+          onOpenTeam={() => {
+            setShowSettingsModal(false);
+            setShowWorkspaceModal(true);
+          }}
+        />
+
+        <OnboardingStepperModal
+          isOpen={showOnboarding}
+          currentStep={onboardingStep}
+          onStepChange={handleOnboardingStepChange}
+          onSkip={handleOnboardingSkip}
+          onFinish={handleOnboardingFinish}
+        />
       </main>
 
-      <footer className="mt-24 pt-6 border-t border-black/10 flex flex-col md:flex-row justify-between items-center gap-6">
-        <div className="flex gap-12 font-mono text-[10px] uppercase tracking-widest opacity-60">
+      <footer className="mt-16 sm:mt-24 pt-6 border-t border-black/10 flex flex-col md:flex-row justify-between items-center gap-6">
+        <div className="flex flex-wrap justify-center md:justify-start gap-6 sm:gap-12 font-mono text-[10px] uppercase tracking-widest opacity-60">
           <div>Ref: SWARM_DIRECTORY_V1</div>
           <div className="hidden sm:block">Page 01 // 01</div>
           <div>Coord: {user?.uid.slice(0, 8).toUpperCase() || 'OFFLINE'}</div>
         </div>
-        <div className="flex items-center gap-6">
+        <div className="flex flex-wrap items-center justify-center gap-5 sm:gap-6">
+          <button
+            onClick={() => setView('about')}
+            className="font-mono text-[10px] uppercase tracking-widest opacity-50 hover:opacity-100 transition-all"
+          >
+            About &amp; Manual
+          </button>
+          <button
+            onClick={() => setShowSettingsModal(true)}
+            className="font-mono text-[10px] uppercase tracking-widest opacity-50 hover:opacity-100 transition-all"
+          >
+            Settings
+          </button>
           {user && (
             <button 
               onClick={handleLogout}

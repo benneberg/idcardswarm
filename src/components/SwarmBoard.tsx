@@ -50,9 +50,9 @@ export const SwarmBoard: React.FC<Props> = ({
   ];
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 min-w-0">
       {/* Left: Configuration */}
-      <div className="lg:col-span-4 space-y-8">
+      <div className="lg:col-span-4 space-y-6 sm:space-y-8 min-w-0">
         
         {currentEnvironment && setCurrentEnvironment && (
           <section className="space-y-4">
@@ -123,12 +123,12 @@ export const SwarmBoard: React.FC<Props> = ({
                 <button
                   key={agent.id}
                   onClick={() => toggleAgent(agent.id)}
-                  className={`flex items-center justify-between p-3 editorial-border translate-x-1 ${
+                  className={`flex items-center justify-between gap-2 p-3 editorial-border transition-all text-left min-h-[44px] ${
                     selectedAgents.includes(agent.id) ? 'bg-red-600 text-white border-red-600' : 'bg-[#F2EFE9] hover:bg-stone-100'
                   }`}
                 >
-                  <span className="font-serif text-sm font-bold uppercase">{agent.role}</span>
-                  {selectedAgents.includes(agent.id) && <CheckCircle2 size={14} />}
+                  <span className="font-serif text-sm font-bold uppercase truncate">{agent.role}</span>
+                  {selectedAgents.includes(agent.id) && <CheckCircle2 size={14} className="shrink-0" />}
                 </button>
               ))}
             </div>
@@ -156,14 +156,14 @@ export const SwarmBoard: React.FC<Props> = ({
       </div>
 
       {/* Right: Active Swarm Timeline */}
-      <div className="lg:col-span-8 flex flex-col">
-        <div className="flex items-center justify-between border-b border-black pb-4 mb-8">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-black flex items-center justify-center text-white font-mono italic">
+      <div className="lg:col-span-8 flex flex-col min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black pb-4 mb-6 sm:mb-8">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-black flex items-center justify-center text-white font-mono italic shrink-0">
               {activeJob ? '01' : '00'}
             </div>
-            <div>
-              <h3 className="font-serif text-3xl font-bold tracking-tight">Active Execution</h3>
+            <div className="min-w-0">
+              <h3 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight">Active Execution</h3>
               <p className="font-mono text-[10px] uppercase opacity-60">
                 {activeJob ? `Task Graph: ${tasks.length} Nodes` : 'System Idle // Awaiting Input'}
               </p>
@@ -197,11 +197,11 @@ export const SwarmBoard: React.FC<Props> = ({
                   initial={{ x: -20, opacity: 0 }}
                   animate={{ x: 0, opacity: 1 }}
                   transition={{ delay: idx * 0.1 }}
-                  className="editorial-border bg-white p-6 editorial-shadow flex gap-6 items-start"
+                  className="editorial-border bg-white p-4 sm:p-6 editorial-shadow flex flex-col sm:flex-row gap-4 sm:gap-6 items-start min-w-0"
                 >
-                  <div className="flex flex-col items-center gap-2">
+                  <div className="flex sm:flex-col items-center gap-2 shrink-0">
                     <div className="font-mono text-[10px] font-bold">#{idx + 1}</div>
-                    <div className={`w-1 h-full border-l border-dotted border-black/30 my-2`} />
+                    <div className="hidden sm:block w-1 h-full border-l border-dotted border-black/30 my-2" />
                     {task.status === 'done' ? (
                       <CheckCircle2 className="text-green-600" size={20} />
                     ) : task.status === 'in_progress' ? (
@@ -210,16 +210,16 @@ export const SwarmBoard: React.FC<Props> = ({
                       <div className="w-5 h-5 rounded-full border border-black" />
                     )}
                   </div>
-                  <div className="flex-1">
-                    <div className="flex justify-between items-start mb-2">
-                      <h4 className="font-serif text-xl font-bold uppercase tracking-tight">{task.id.replace(/_/g, ' ')}</h4>
-                      <div className="flex items-center gap-2">
+                  <div className="flex-1 min-w-0 w-full">
+                    <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
+                      <h4 className="font-serif text-lg sm:text-xl font-bold uppercase tracking-tight break-words">{task.id.replace(/_/g, ' ')}</h4>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         {task.is_delegated && (
-                          <span className="font-mono text-[9px] px-2 py-0.5 bg-indigo-50 text-indigo-800 border border-indigo-200 uppercase font-bold flex items-center gap-1">
+                          <span className="font-mono text-[9px] px-2 py-0.5 bg-indigo-50 text-indigo-800 border border-indigo-200 uppercase font-bold flex items-center gap-1 whitespace-nowrap">
                             <GitFork size={10} /> Delegated
                           </span>
                         )}
-                        <span className="font-mono text-[10px] px-2 bg-stone-100 uppercase">{task.type}</span>
+                        <span className="font-mono text-[10px] px-2 bg-stone-100 uppercase whitespace-nowrap">{task.type}</span>
                       </div>
                     </div>
                     <p className="font-sans text-sm italic mb-3 opacity-70">"{task.description}"</p>
@@ -248,14 +248,14 @@ export const SwarmBoard: React.FC<Props> = ({
                     {/* Market-Based Task Auction & Bids Order Book */}
                     {task.winning_bid && (
                       <div className="mb-3 p-2 border border-black/15 bg-[#FDFCF9] space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5">
-                            <Coins size={12} className="text-amber-700" />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <Coins size={12} className="text-amber-700 shrink-0" />
                             <span className="font-mono text-[9px] uppercase font-bold text-stone-800">Auction Cleared</span>
-                            <span className="font-mono text-[9px] px-1.5 py-0.2 bg-amber-100 text-amber-900 font-bold border border-amber-300">
+                            <span className="font-mono text-[9px] px-1.5 py-0.5 bg-amber-100 text-amber-900 font-bold border border-amber-300 tabular-nums">
                               Wager: {task.winning_bid.bidAmount} Tokens
                             </span>
-                            <span className="font-mono text-[9px] text-stone-500">
+                            <span className="font-mono text-[9px] text-stone-500 tabular-nums">
                               (Resonance: {Math.round(task.winning_bid.resonanceScore * 100)}%)
                             </span>
                           </div>

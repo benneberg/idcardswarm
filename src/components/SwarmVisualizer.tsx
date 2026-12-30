@@ -250,28 +250,28 @@ export const SwarmVisualizer: React.FC<Props> = ({ agents = [], tasks = [], rela
             </div>
           </div>
           
-          <div className="flex p-1 bg-zinc-100 border border-black/5 rounded-sm">
+          <div className="flex p-1 bg-zinc-100 border border-black/5 rounded-sm overflow-x-auto max-w-full">
             <button 
               onClick={() => setViewMode('graph')}
-              className={`flex items-center gap-2 px-4 py-2 font-mono text-[10px] uppercase tracking-widest transition-all ${viewMode === 'graph' ? 'bg-black text-white' : 'opacity-40 hover:opacity-100'}`}
+              className={`flex items-center gap-2 px-3 sm:px-4 py-2 font-mono text-[10px] uppercase tracking-widest transition-all whitespace-nowrap shrink-0 min-h-[40px] ${viewMode === 'graph' ? 'bg-black text-white' : 'opacity-40 hover:opacity-100'}`}
             >
               <Network size={14} /> Network
             </button>
             <button 
               onClick={() => setViewMode('cluster')}
-              className={`flex items-center gap-2 px-4 py-2 font-mono text-[10px] uppercase tracking-widest transition-all ${viewMode === 'cluster' ? 'bg-black text-white' : 'opacity-40 hover:opacity-100'}`}
+              className={`flex items-center gap-2 px-3 sm:px-4 py-2 font-mono text-[10px] uppercase tracking-widest transition-all whitespace-nowrap shrink-0 min-h-[40px] ${viewMode === 'cluster' ? 'bg-black text-white' : 'opacity-40 hover:opacity-100'}`}
             >
               <LayoutGrid size={14} /> Swarm
             </button>
             <button 
               onClick={() => setViewMode('heatmap')}
-              className={`flex items-center gap-2 px-4 py-2 font-mono text-[10px] uppercase tracking-widest transition-all ${viewMode === 'heatmap' ? 'bg-black text-white' : 'opacity-40 hover:opacity-100'}`}
+              className={`flex items-center gap-2 px-3 sm:px-4 py-2 font-mono text-[10px] uppercase tracking-widest transition-all whitespace-nowrap shrink-0 min-h-[40px] ${viewMode === 'heatmap' ? 'bg-black text-white' : 'opacity-40 hover:opacity-100'}`}
             >
               <Activity size={14} /> Yield
             </button>
             <button 
               onClick={() => setViewMode('genealogy')}
-              className={`flex items-center gap-2 px-4 py-2 font-mono text-[10px] uppercase tracking-widest transition-all ${viewMode === 'genealogy' ? 'bg-black text-white' : 'opacity-40 hover:opacity-100'}`}
+              className={`flex items-center gap-2 px-3 sm:px-4 py-2 font-mono text-[10px] uppercase tracking-widest transition-all whitespace-nowrap shrink-0 min-h-[40px] ${viewMode === 'genealogy' ? 'bg-black text-white' : 'opacity-40 hover:opacity-100'}`}
             >
               <GitBranch size={14} /> Genealogy
             </button>
@@ -283,8 +283,8 @@ export const SwarmVisualizer: React.FC<Props> = ({ agents = [], tasks = [], rela
             <LineageVisualizer agents={agents} />
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-            <div className="lg:col-span-3 bg-[#fdfdfd] border-4 border-black editorial-shadow relative h-[450px] overflow-hidden">
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 sm:gap-8">
+            <div className="lg:col-span-3 bg-[#fdfdfd] border-2 sm:border-4 border-black editorial-shadow relative h-[320px] sm:h-[450px] overflow-hidden">
               <AnimatePresence mode="wait">
                 {viewMode !== 'heatmap' ? (
                   <motion.svg 
