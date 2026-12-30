@@ -411,6 +411,82 @@ app.post("/api/swarm/tick", rateLimiter, async (req, res) => {
   }
 });
 
+// Server-Side Executive Job Synthesis Endpoint
+app.post("/api/swarm/synthesize", rateLimiter, async (req, res) => {
+  const requestId = Math.random().toString(36).substring(7);
+  const startTime = performance.now();
+  try {
+    const { goal, tasks } = req.body ?? {};
+    if (!goal || typeof goal !== 'string' || goal.trim().length === 0) {
+      return res.status(400).json({ error: "Goal is required and must be a non-empty string." });
+    }
+    if (goal.length > 5000) {
+      return res.status(400).json({ error: "Goal payload exceeds maximum allowed size (5,000 characters)." });
+    }
+    if (!Array.isArray(tasks) || tasks.length === 0) {
+      return res.status(400).json({ error: "At least one task artifact is required to synthesize." });
+    }
+    if (tasks.length > 100) {
+      return res.status(400).json({ error: "Task count exceeds maximum synthesis limit (100 tasks)." });
+    }
+
+    const usableArtifacts = tasks
+      .filter((t: any) => t && typeof t.description === 'string' && typeof t.output?.content === 'string' && t.output.content.trim().length > 0)
+      .map((t: any, idx: number) => {
+        const confidenceLabel = typeof t.confidence === 'number' ? ` [Confidence: ${Math.round(t.confidence * 100)}%]` : '';
+        const content = String(t.output.content).slice(0, 8000);
+        return `### Artifact ${idx + 1}: ${String(t.type || 'Task')}${confidenceLabel}\nPrompt: ${t.description.slice(0, 1000)}\nOutput:\n${content}`;
+      });
+
+    if (usableArtifacts.length === 0) {
+      return res.status(400).json({ error: "No completed task outputs are available to synthesize." });
+    }
+
+    logger.info({ requestId, artifactCount: usableArtifacts.length }, "Synthesizing unified swarm deliverable");
+
+    const prompt = `
+OBJECTIVE:
+${goal.trim()}
+
+TASK ARTIFACTS (${usableArtifacts.length}):
+${usableArtifacts.join('\n\n---\n\n')}
+
+Produce a clear, structured executive brief that unifies these task outputs into one cohesive deliverable.
+Include:
+1. Executive Summary
+2. Key Findings & Decisions
+3. Integrated Action Plan
+4. Open Risks & Recommended Next Steps
+`;
+
+    const interaction = await ai.interactions.create({
+      model: MODELS.SYNTHESIZE,
+      input: prompt,
+      system_instruction: "You are a principal synthesis editor. Consolidate multi-agent outputs into one crisp, faithful, well-structured Markdown report without inventing facts absent from the artifacts.",
+      store: false,
+    });
+
+    const synthesis = interaction.output_text?.trim();
+    if (!synthesis) {
+      throw new Error("Synthesis model returned an empty deliverable.");
+    }
+
+    recordTelemetry(res, requestId, "/api/swarm/synthesize", MODELS.SYNTHESIZE, startTime, "success", {
+      artifactCount: usableArtifacts.length,
+      outputChars: synthesis.length
+    });
+    res.json({
+      synthesis,
+      model: MODELS.SYNTHESIZE,
+      generatedAt: new Date().toISOString()
+    });
+  } catch (error: any) {
+    recordTelemetry(res, requestId, "/api/swarm/synthesize", MODELS.SYNTHESIZE, startTime, "error", { error: error.message });
+    logger.error({ requestId, error: error.message }, "Job synthesis failed");
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Vite middleware for development
 async function startApp() {
   if (process.env.NODE_ENV !== "production") {

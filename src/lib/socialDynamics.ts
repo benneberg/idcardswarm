@@ -8,10 +8,12 @@ import { SwarmConnection } from '../data/interactionRules';
 
 export const applyEnvironmentalModifiers = (agent: AgentCard, env: SwarmEnvironment): AgentCard => {
   if (!agent.capability_vector || !agent.persona_metadata) return agent;
-  
+
   const modifiedAgent = JSON.parse(JSON.stringify(agent)) as AgentCard;
-  const p = modifiedAgent.persona_metadata.personality;
+  const meta = modifiedAgent.persona_metadata;
   const c = modifiedAgent.capability_vector;
+  if (!meta || !c) return modifiedAgent;
+  const p = meta.personality;
 
   // Modify capabilities based on environment condition
   switch (env.condition) {
@@ -35,7 +37,7 @@ export const applyEnvironmentalModifiers = (agent: AgentCard, env: SwarmEnvironm
       
     case 'resource_starved':
       // High tech proficiency adapts better
-      if (modifiedAgent.persona_metadata.tech_proficiency > 85) {
+      if (meta.tech_proficiency > 85) {
         c.adaptability = Math.min(1.0, (c.adaptability || 0) + (0.1 * env.intensity));
       } else {
         c.reliability = Math.max(0.1, (c.reliability || 0) - (0.3 * env.intensity));

@@ -12,7 +12,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type { AgentCard } from '../types';
 import { SEED_PERSONAS } from '../data/seedPersonas';
 
-export function useAgentRegistry(user: any) {
+export function useAgentRegistry(user: { uid: string } | null) {
   const [agents, setAgents] = useState<AgentCard[]>([]);
   const [loading, setLoading] = useState(true);
 

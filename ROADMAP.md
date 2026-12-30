@@ -39,20 +39,22 @@ This roadmap captures findings from a full repository code review of the client 
 - [x] **Simulator Filter Support** (`src/App.tsx`): Add `'simulator'` to the Agent Directory mode filter alongside `'all'`, `'executor'`, and `'critic'`.
 - [x] **Live `AgentLog` Sync** (`src/App.tsx`): Resolve the active `AgentLog` entity from the live `agents` array so skill point allocations, mode switches, and reputation updates reflect immediately inside the open modal.
 - [x] **Onboarding, Manual, FAQ & Settings System** (`src/components/OnboardingStepperModal.tsx`, `AboutInfoPage.tsx`, `SettingsModal.tsx`): 5-step onboarding guide with persistence & reset, 3-tab About / Detailed Manual / FAQ accordion, and responsive mobile fit across `Header`, `SwarmBoard`, and `SwarmVisualizer`.
-- [ ] **Agent Profile Edit Form**: Allow editing an existing agent's role, bio, skills, and behavior rules directly inside `AgentLog`.
-- [ ] **Interactive Task Dependency Graph View**: Render a visual DAG of task dependencies and execution order inside `SwarmBoard` during planning/execution.
-- [ ] **Server-Side Job Synthesis Endpoint**: Add an optional `/api/swarm/synthesize` step when all tasks complete to produce a unified executive deliverable across artifacts.
-- [ ] **Firestore Security Rules Hardening**: Scope `institutions` and `workspaces` writes to owners/members, scope `relationships` `allow list` to `resource.data.userId == request.auth.uid`, and verify rules via `@firebase/eslint-plugin-security-rules` and emulator tests.
+- [x] **Agent Profile Edit Form** (`src/components/AgentLog.tsx`, `src/hooks/useSwarmManager.ts`): Owned agents now expose an inline **Edit Profile** tab for updating `role`, display name, bio, skills, and behavior rules.
+- [x] **Interactive Task Dependency Graph View** (`src/components/TaskDependencyGraph.tsx`, `src/components/SwarmBoard.tsx`): Toggle between **Timeline List** and a tiered SVG **Dependency Graph** with cycle detection and node inspection.
+- [x] **Server-Side Job Synthesis Endpoint** (`server.ts`, `src/components/SwarmBoard.tsx`): Added rate-limited `POST /api/swarm/synthesize` using the Gemini Interactions API (`store: false`) with executive deliverable display, copy, and Markdown export integration.
+- [x] **Firestore Security Rules Hardening** (`firestore.rules`, `firebase-blueprint.json`): Scoped `workspaces` to owner, scoped `relationships` `allow list` to `resource.data.userId == request.auth.uid`, bounded `institutions` updates and denied client deletes, prevented `ownerId` reassignment on `agents`, added `isValidId` path checks, and allowed Job synthesis fields.
+- [x] **Mobile Navigation Drawer & Subpage Header Architecture** (`src/components/AppNav.tsx`, `src/components/PageHeader.tsx`, `src/components/Header.tsx`): Added a collapsible mobile menu toggle, horizontal tab overflow scroll cues, compact subpage masthead, and home-only `SummaryDashboard`.
+- [x] **CI Dependency Lockfile Sync** (`package.json`, `package-lock.json`, `.github/workflows/ci.yml`): Removed duplicate `vite` entry, regenerated `package-lock.json` so `npm ci` passes cleanly, and bumped CI runner to Node.js 22.
 
 ---
 
 ## P3 — Scale, Quality & Operational Hardening
 
-- [ ] **Enable TypeScript `strict` Mode**: Incrementally enable `strictNullChecks` and `strict` in `tsconfig.json` and eliminate remaining `any` types across hooks and D3 callbacks.
+- [x] **Enable TypeScript `strictNullChecks`** (`tsconfig.json`): Enabled `strictNullChecks: true` and resolved nullability issues across components, hooks, and tests (`strict: true` full mode remains a follow-up).
 - [ ] **Externalize Rate Limiter Store**: Replace the in-memory `Map` in `server.ts` with Redis or a shared store for multi-replica deployments.
 - [ ] **Automated End-to-End Tests**: Add Playwright E2E coverage for Google auth mocking, onboarding stepper, directory filters, scenario launch, and task swarm controls.
 - [ ] **OpenTelemetry / Cloud Trace Export**: Forward Pino structured latency telemetry to an external observability backend in production.
-- [ ] **Accessibility Audit**: Verify focus trapping inside all modals, keyboard navigation in `SwarmVisualizer` node cards, and contrast ratios on secondary labels.
+- [x] **Accessibility Audit (Baseline)** (`src/App.tsx`, `src/components/AppNav.tsx`, `src/components/SwarmVisualizer.tsx`, modal components): Added `Escape` key closing, `role="dialog"` / `aria-modal="true"` across modals, keyboard focusable D3 graph nodes with ARIA labels, and accessible slider/menu labels (full color-contrast & focus-trap sweep remains optional polish).
 
 ---
 

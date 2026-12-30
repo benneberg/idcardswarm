@@ -31,13 +31,18 @@ import {
   Square,
   RotateCcw,
   Download,
-  History
+  History,
+  List,
+  Network,
+  FileText,
+  Copy
 } from 'lucide-react';
 import { SocialFeed } from './SocialFeed';
+import { TaskDependencyGraph } from './TaskDependencyGraph';
 import { formatTimestamp } from '../lib/utils';
 
 interface Props {
-  agents: AgentCard[];
+  agents?: AgentCard[];
   jobs?: SwarmJob[];
   onStartJob: (goal: string, selectedAgentIds: string[], autoExecute?: boolean) => void;
   onExecuteJob?: (jobId: string) => void;
@@ -45,8 +50,9 @@ interface Props {
   onRetryTask?: (taskId: string) => void;
   onSelectJob?: (job: SwarmJob | null) => void;
   onRateTask?: (taskId: string, rating: 'up' | 'down') => void;
+  onSynthesizeJob?: (jobId: string) => Promise<boolean>;
   activeJob?: SwarmJob | null;
-  tasks: SwarmTask[];
+  tasks?: SwarmTask[];
   relationships?: EntityRelationship[];
   currentEnvironment?: SwarmEnvironment;
   setCurrentEnvironment?: (env: SwarmEnvironment) => void;
@@ -65,17 +71,18 @@ const JOB_STATUS_BADGE: Record<SwarmJob['status'], { label: string; className: s
 };
 
 export const SwarmBoard: React.FC<Props> = ({
-  agents = [],
-  jobs = [],
+  agents = [] as AgentCard[],
+  jobs = [] as SwarmJob[],
   onStartJob,
   onExecuteJob,
   onCancelJob,
   onRetryTask,
   onSelectJob,
   onRateTask,
+  onSynthesizeJob,
   activeJob,
-  tasks = [],
-  relationships = [],
+  tasks = [] as SwarmTask[],
+  relationships = [] as EntityRelationship[],
   currentEnvironment,
   setCurrentEnvironment,
   userRole = 'admin',
@@ -87,6 +94,9 @@ export const SwarmBoard: React.FC<Props> = ({
   const [selectedAgents, setSelectedAgents] = useState<string[]>([]);
   const [autoExecute, setAutoExecute] = useState(true);
   const [expandedBidsTaskId, setExpandedBidsTaskId] = useState<string | null>(null);
+  const [taskViewMode, setTaskViewMode] = useState<'list' | 'graph'>('list');
+  const [isSynthesizing, setIsSynthesizing] = useState(false);
+  const [copiedSynthesis, setCopiedSynthesis] = useState(false);
 
   useEffect(() => {
     if (initialGoal !== undefined && initialGoal !== '') {
@@ -109,6 +119,28 @@ export const SwarmBoard: React.FC<Props> = ({
 
   const isJobActive = activeJob?.status === 'planning' || activeJob?.status === 'executing' || activeJob?.status === 'synthesizing';
   const hasExportableContent = tasks.some(t => Boolean(t.output?.content));
+  const completedOutputCount = tasks.filter(t => t.status === 'done' && Boolean(t.output?.content)).length;
+
+  const handleTriggerSynthesize = async () => {
+    if (!activeJob || !onSynthesizeJob || isSynthesizing) return;
+    setIsSynthesizing(true);
+    try {
+      await onSynthesizeJob(activeJob.id);
+    } finally {
+      setIsSynthesizing(false);
+    }
+  };
+
+  const handleCopySynthesis = async () => {
+    if (!activeJob?.synthesis) return;
+    try {
+      await navigator.clipboard.writeText(activeJob.synthesis);
+      setCopiedSynthesis(true);
+      window.setTimeout(() => setCopiedSynthesis(false), 2000);
+    } catch {
+      // Clipboard API may be blocked in restricted iframes
+    }
+  };
 
   const handleExportReport = () => {
     if (!activeJob) return;
@@ -119,10 +151,18 @@ export const SwarmBoard: React.FC<Props> = ({
       `**Status:** ${activeJob.status}`,
       `**Goal:** ${activeJob.goal}`,
       `**Created:** ${formatTimestamp(activeJob.createdAt, 'locale')}`,
-      ``,
-      `## Task Outputs (${tasks.length})`,
       ``
     ];
+    if (activeJob.synthesis) {
+      lines.push(`## Executive Synthesis`);
+      lines.push(``);
+      lines.push(activeJob.synthesis);
+      lines.push(``);
+      lines.push(`---`);
+      lines.push(``);
+    }
+    lines.push(`## Task Outputs (${tasks.length})`);
+    lines.push(``);
     tasks.forEach((task, idx) => {
       const owner = agents.find(a => a.id === task.assigned_agents?.[0]);
       lines.push(`### ${idx + 1}. ${task.type} (${task.status})`);
@@ -369,6 +409,19 @@ export const SwarmBoard: React.FC<Props> = ({
               </button>
             )}
 
+            {activeJob && completedOutputCount > 0 && onSynthesizeJob && !isViewer && (
+              <button
+                type="button"
+                onClick={handleTriggerSynthesize}
+                disabled={isSynthesizing}
+                className="px-3 py-1.5 bg-blue-600 text-white border border-black text-[10px] font-mono uppercase font-bold tracking-wider hover:bg-blue-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                title="Generate a unified executive brief across completed task artifacts"
+              >
+                {isSynthesizing ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} />}
+                {isSynthesizing ? 'Synthesizing...' : activeJob.synthesis ? 'Re-Synthesize' : 'Synthesize'}
+              </button>
+            )}
+
             {activeJob && hasExportableContent && (
               <button
                 type="button"
@@ -392,7 +445,73 @@ export const SwarmBoard: React.FC<Props> = ({
           </div>
         </div>
 
+        {/* View Toggle (List vs DAG Graph) */}
+        {tasks.length > 0 && (
+          <div className="flex items-center justify-between gap-3 mb-5">
+            <div className="inline-flex border border-black bg-white p-0.5 font-mono text-[9px] uppercase font-bold">
+              <button
+                type="button"
+                onClick={() => setTaskViewMode('list')}
+                className={`px-3 py-1.5 flex items-center gap-1.5 transition-colors ${
+                  taskViewMode === 'list' ? 'bg-black text-white' : 'text-black/60 hover:text-black'
+                }`}
+              >
+                <List size={12} /> Timeline List
+              </button>
+              <button
+                type="button"
+                onClick={() => setTaskViewMode('graph')}
+                className={`px-3 py-1.5 flex items-center gap-1.5 transition-colors ${
+                  taskViewMode === 'graph' ? 'bg-black text-white' : 'text-black/60 hover:text-black'
+                }`}
+              >
+                <Network size={12} /> Dependency Graph
+              </button>
+            </div>
+            <span className="text-[9px] font-mono uppercase opacity-50 tabular-nums">
+              {completedOutputCount}/{tasks.length} Completed
+            </span>
+          </div>
+        )}
+
+        {/* Executive Synthesis Deliverable Banner */}
+        {activeJob?.synthesis && (
+          <div className="mb-6 bg-[#FDFCF9] border-2 border-black editorial-shadow">
+            <div className="bg-black text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest font-bold">
+                <FileText size={13} className="text-yellow-400" />
+                <span>Executive Synthesis Deliverable</span>
+              </div>
+              <div className="flex items-center gap-3">
+                {activeJob.synthesizedAt && (
+                  <span className="text-[9px] font-mono opacity-60">
+                    {formatTimestamp(activeJob.synthesizedAt, 'locale')}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopySynthesis}
+                  className="px-2 py-1 border border-zinc-600 text-[9px] font-mono uppercase hover:bg-white hover:text-black transition-colors flex items-center gap-1"
+                >
+                  <Copy size={10} /> {copiedSynthesis ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+            <div className="p-5 font-sans text-sm leading-relaxed whitespace-pre-wrap max-h-96 overflow-y-auto text-black/85">
+              {activeJob.synthesis}
+            </div>
+          </div>
+        )}
+
         <div className="flex-1 space-y-6">
+          {tasks.length > 0 && taskViewMode === 'graph' ? (
+            <TaskDependencyGraph
+              tasks={tasks}
+              agents={agents}
+              onRetryTask={onRetryTask}
+              isViewer={isViewer}
+            />
+          ) : (
           <AnimatePresence mode="popLayout">
             {tasks.length === 0 ? (
               <motion.div
@@ -608,6 +727,7 @@ export const SwarmBoard: React.FC<Props> = ({
               ))
             )}
           </AnimatePresence>
+          )}
         </div>
       </div>
     </div>

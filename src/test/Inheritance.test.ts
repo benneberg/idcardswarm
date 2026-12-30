@@ -75,8 +75,8 @@ describe('Inheritance Math & Lineage Suite', () => {
     const childDNA = offspring.capability_vector || {};
 
     Object.keys(parentDNA).forEach(metric => {
-      const pVal = parentDNA[metric];
-      const cVal = childDNA[metric];
+      const pVal = parentDNA[metric] ?? 0;
+      const cVal = childDNA[metric] ?? 0;
 
       // Base 30% contribution: pVal * 0.3
       const expectedBase = pVal * 0.3;

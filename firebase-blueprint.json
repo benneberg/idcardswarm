@@ -46,6 +46,8 @@
         "userId": { "type": "string" },
         "max_iterations": { "type": "integer" },
         "current_iteration": { "type": "integer" },
+        "synthesis": { "type": "string", "maxLength": 50000 },
+        "synthesizedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -147,6 +149,20 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "name", "ownerId"]
+    },
+    "Relationship": {
+      "title": "Relationship",
+      "description": "Directed trust and collaboration edge between two agent personas.",
+      "type": "object",
+      "properties": {
+        "sourceId": { "type": "string", "maxLength": 128 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "trust": { "type": "number", "minimum": 0, "maximum": 1 },
+        "collaborationSuccess": { "type": "integer" },
+        "lastInteraction": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sourceId", "targetId", "userId"]
     }
   },
   "firestore": {
@@ -173,6 +189,10 @@
     "/workspaces/{workspaceId}": {
       "schema": "Workspace",
       "description": "Multi-user workspace membership and collaborator invites."
+    },
+    "/relationships/{relId}": {
+      "schema": "Relationship",
+      "description": "Tenant-scoped trust and collaboration edges between agents."
     }
   }
 }

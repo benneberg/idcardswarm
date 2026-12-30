@@ -1,14 +1,13 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Share2, Zap, Heart, MessageSquare } from 'lucide-react';
-import { SwarmConnection } from '../data/interactionRules';
 
 interface Props {
-  relationships: any[];
-  agents: any[];
+  relationships?: any[];
+  agents?: any[];
 }
 
-export const SocialFeed: React.FC<Props> = ({ relationships = [], agents = [] }) => {
+export const SocialFeed: React.FC<Props> = ({ relationships = [] as any[], agents = [] as any[] }) => {
   const sortedRels = [...relationships]
     .filter(r => r?.lastInteraction)
     .sort((a, b) => new Date(b.lastInteraction?.seconds * 1000 || b.lastInteraction).getTime() - new Date(a.lastInteraction?.seconds * 1000 || a.lastInteraction).getTime())

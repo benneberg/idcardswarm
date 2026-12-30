@@ -9,8 +9,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Clock, Info, Activity, LayoutGrid, Network, BarChart3, Fingerprint, GitBranch } from 'lucide-react';
 
 interface Props {
-  agents: AgentCard[];
-  tasks: SwarmTask[];
+  agents?: AgentCard[];
+  tasks?: SwarmTask[];
   relationships?: EntityRelationship[];
 }
 
@@ -22,7 +22,11 @@ interface SimLink extends d3.SimulationLinkDatum<SimNode> {
   strength: number;
 }
 
-export const SwarmVisualizer: React.FC<Props> = ({ agents = [], tasks = [], relationships = [] }) => {
+export const SwarmVisualizer: React.FC<Props> = ({
+  agents = [] as AgentCard[],
+  tasks = [] as SwarmTask[],
+  relationships = [] as EntityRelationship[]
+}) => {
   const svgRef = useRef<SVGSVGElement>(null);
   const simulationRef = useRef<d3.Simulation<SimNode, SimLink> | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('graph');
@@ -473,6 +477,7 @@ export const SwarmVisualizer: React.FC<Props> = ({ agents = [], tasks = [], rela
                   </div>
                   <input
                     type="range"
+                    aria-label="Physics energy level"
                     min="5"
                     max="100"
                     className="w-full h-1 bg-black/10 appearance-none cursor-pointer accent-black"

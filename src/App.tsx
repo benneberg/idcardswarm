@@ -5,6 +5,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { Header } from './components/Header.tsx';
+import { AppNav, NAV_ITEMS } from './components/AppNav.tsx';
+import { PageHeader } from './components/PageHeader.tsx';
 import { AgentCardItem } from './components/AgentCardItem.tsx';
 import { SwarmBoard } from './components/SwarmBoard.tsx';
 import { BenchmarkLab } from './components/BenchmarkLab.tsx';
@@ -46,7 +48,7 @@ import {
 import { auth } from './lib/firebase.ts';
 import type { AgentCard } from './types.ts';
 import { motion, AnimatePresence } from 'motion/react';
-import { Users, ClipboardList, Settings, Loader2, Share2, X, Search, Plus, AlertCircle, GitBranch, BookOpen, Upload, SlidersHorizontal, RotateCcw, Shield, UserCheck, HelpCircle } from 'lucide-react';
+import { Users, Loader2, X, Search, Plus, AlertCircle, GitBranch, Upload, SlidersHorizontal, RotateCcw } from 'lucide-react';
 
 // Modular Hooks
 import { useAgentRegistry } from './hooks/useAgentRegistry';
@@ -132,6 +134,8 @@ export default function App() {
     handleRetryTask,
     handleIssueQuickDirective,
     handleUpdateAgentMode,
+    handleUpdateAgentProfile,
+    handleSynthesizeJob,
     handleDeleteAgent,
     handleRateTask,
     currentEnvironment,
@@ -139,6 +143,22 @@ export default function App() {
   } = useSwarmManager(user, agents, getLifecycleStage, setLegacyAgent, notify);
 
   const selectedLogAgent = selectedLogAgentId ? agents.find(a => a.id === selectedLogAgentId) || null : null;
+
+  // Global Escape key handler to close active modal overlays for keyboard accessibility
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (selectedLogAgentId) setSelectedLogAgentId(null);
+      else if (showCreator) setShowCreator(false);
+      else if (showImportModal) setShowImportModal(false);
+      else if (showcaseAgent) setShowcaseAgent(null);
+      else if (showGuildsModal) setShowGuildsModal(false);
+      else if (showWorkspaceModal) setShowWorkspaceModal(false);
+      else if (showSettingsModal) setShowSettingsModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedLogAgentId, showCreator, showImportModal, showcaseAgent, showGuildsModal, showWorkspaceModal, showSettingsModal]);
 
   // Deep linking: auto-open showcase if ?agentId=... is in query params
   useEffect(() => {
@@ -234,98 +254,31 @@ export default function App() {
     );
   }
 
+  const activeNavMeta = NAV_ITEMS.find(n => n.id === view);
+
   return (
     <div className="editorial-container flex flex-col font-sans">
-      <Header />
+      <Header
+        compact={view !== 'agents'}
+        activeViewLabel={activeNavMeta?.label}
+        onNavigateHome={() => setView('agents')}
+      />
 
       <main className="flex-1 overflow-x-hidden">
-        <SummaryDashboard jobs={jobs} tasks={allTasks} agents={agents} relationships={allRelationships} />
-        
-        <div className="flex gap-5 sm:gap-8 border-b border-black/10 mb-8 sm:mb-12 font-mono text-[10px] uppercase tracking-widest font-bold overflow-x-auto no-scrollbar touch-pan-x items-center">
-          <button 
-            onClick={() => setView('agents')}
-            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'agents' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
-          >
-            <Users size={12} />
-            Agent Directory
-          </button>
-          <button 
-            onClick={() => setView('swarm')}
-            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'swarm' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
-          >
-            <ClipboardList size={12} />
-            Task Swarm
-          </button>
-          <button 
-            onClick={() => setView('jobs')}
-            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'jobs' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
-          >
-            <Settings size={12} />
-            Benchmarks
-          </button>
-          <button 
-            onClick={() => setView('visualizer')}
-            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'visualizer' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
-          >
-            <Share2 size={12} />
-            System Map
-          </button>
-          <button 
-            onClick={() => setView('insights')}
-            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'insights' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
-          >
-            <Users size={12} />
-            User Insights
-          </button>
-          <button 
-            onClick={() => setView('blueprint')}
-            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'blueprint' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
-          >
-            <BookOpen size={12} />
-            Simulation Specs
-          </button>
-          <button 
-            onClick={() => setView('about')}
-            className={`pb-4 border-b-2 transition-all shrink-0 whitespace-nowrap flex items-center gap-2 ${view === 'about' ? 'border-black opacity-100' : 'border-transparent opacity-40 hover:opacity-80'}`}
-          >
-            <HelpCircle size={12} />
-            About
-          </button>
-
-          <div className="ml-auto flex items-center gap-2 sm:gap-3 pb-3 shrink-0">
-            <button
-              onClick={() => setShowGuildsModal(true)}
-              className="px-3 py-1.5 border border-black bg-white hover:bg-stone-100 transition-colors flex items-center gap-1.5 text-[9px] font-mono font-bold uppercase tracking-wider text-indigo-900 shadow-sm whitespace-nowrap"
-              title="View Institutional Culture & Guild Memory Vectors"
-            >
-              <Shield size={12} className="text-indigo-600" />
-              <span>Guilds ({institutions.length})</span>
-            </button>
-            <button
-              onClick={() => setShowWorkspaceModal(true)}
-              className="px-3 py-1.5 border border-black bg-black text-white hover:bg-zinc-800 transition-colors flex items-center gap-1.5 text-[9px] font-mono font-bold uppercase tracking-wider shadow-sm whitespace-nowrap"
-              title="Manage Workspace Collaborators & RBAC"
-            >
-              <UserCheck size={12} />
-              <span>Team ({collaborators.length})</span>
-              <span className={`px-1.5 py-0.5 rounded text-[8px] uppercase ${
-                activeRole === 'admin' ? 'bg-amber-400 text-black font-bold' :
-                activeRole === 'contributor' ? 'bg-blue-400 text-black font-bold' :
-                'bg-zinc-600 text-white'
-              }`}>
-                {activeRole}
-              </span>
-            </button>
-            <button
-              onClick={() => setShowSettingsModal(true)}
-              className="p-1.5 border border-black bg-white hover:bg-stone-100 transition-colors flex items-center justify-center text-black shadow-sm"
-              title="Settings & Onboarding Guide"
-              aria-label="Open settings"
-            >
-              <Settings size={13} />
-            </button>
-          </div>
-        </div>
+        <AppNav
+          view={view}
+          onSelectView={(next) => {
+            setView(next);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          institutionCount={institutions.length}
+          collaboratorCount={collaborators.length}
+          activeRole={activeRole}
+          onOpenGuilds={() => setShowGuildsModal(true)}
+          onOpenWorkspace={() => setShowWorkspaceModal(true)}
+          onOpenSettings={() => setShowSettingsModal(true)}
+          onReplayOnboarding={handleReplayOnboarding}
+        />
 
         <AnimatePresence mode="wait">
           {view === 'agents' && (
@@ -336,6 +289,8 @@ export default function App() {
               exit={{ opacity: 0, y: -10 }}
               className="space-y-8"
             >
+              <SummaryDashboard jobs={jobs} tasks={allTasks} agents={agents} relationships={allRelationships} />
+
               <div className="flex justify-between items-end">
                 <div className="max-w-4xl border-l-4 border-black pl-4 sm:pl-6 ml-0 sm:ml-2 min-w-0">
                   <p className="text-2xl sm:text-3xl md:text-4xl font-serif leading-tight mb-4 tracking-tight">
@@ -493,7 +448,12 @@ export default function App() {
 
               <AnimatePresence>
                 {selectedLogAgent && (
-                  <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={`Agent profile for ${selectedLogAgent.persona_metadata?.name || selectedLogAgent.role}`}
+                    className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+                  >
                     <div className="max-w-4xl w-full relative">
                       <button 
                         onClick={() => setSelectedLogAgentId(null)}
@@ -518,6 +478,7 @@ export default function App() {
                           return ok;
                         }}
                         onUpdateAgentMode={handleUpdateAgentMode}
+                        onUpdateAgentProfile={handleUpdateAgentProfile}
                         onDeleteAgent={handleDeleteAgent}
                         onDeleted={() => setSelectedLogAgentId(null)}
                       />
@@ -530,6 +491,10 @@ export default function App() {
 
           {view === 'swarm' && (
             <motion.div key="swarm" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
+              <PageHeader
+                view="swarm"
+                meta={activeJob ? `${tasks.length} Tasks // ${activeJob.status.toUpperCase()}` : `${jobs.length} Saved Runs`}
+              />
               <SwarmBoard 
                 activeJob={activeJob} 
                 jobs={jobs}
@@ -542,6 +507,7 @@ export default function App() {
                 onRetryTask={handleRetryTask}
                 onSelectJob={(j) => setActiveJob(j)}
                 onRateTask={handleRateTask}
+                onSynthesizeJob={handleSynthesizeJob}
                 currentEnvironment={currentEnvironment}
                 setCurrentEnvironment={setCurrentEnvironment}
                 userRole={activeRole}
@@ -554,6 +520,7 @@ export default function App() {
 
           {view === 'jobs' && (
               <motion.div key="jobs" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
+                <PageHeader view="jobs" meta={`${jobs.length} Recorded Run${jobs.length === 1 ? '' : 's'}`} />
                 <BenchmarkLab 
                   agents={agents}
                   jobs={jobs} 
@@ -570,11 +537,8 @@ export default function App() {
 
           {view === 'visualizer' && (
             <motion.div key="visualizer" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
+              <PageHeader view="visualizer" meta={`${agents.length} Nodes // ${allRelationships.length} Edges`} />
               <div className="border border-black/10 p-4 sm:p-8 md:p-12 bg-white editorial-shadow mb-12 overflow-hidden">
-                <h2 className="text-2xl sm:text-4xl font-serif mb-4 sm:mb-6 leading-tight">Sociometric Graph &amp; DNA Mapping</h2>
-                <p className="text-xs font-mono uppercase tracking-widest opacity-40 mb-6 sm:mb-12 max-w-xl leading-relaxed">
-                  Visualization of the emergent trust networks between agent identities. Mapping cognitive resonance across {agents.length} nodes via {allRelationships.length} edges.
-                </p>
                 <div className="min-h-[420px] sm:min-h-[600px] bg-black/5 rounded-sm relative overflow-hidden">
                   <SwarmVisualizer agents={agents} relationships={allRelationships} tasks={allTasks} />
                 </div>
@@ -588,14 +552,9 @@ export default function App() {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className="space-y-16"
+              className="space-y-12 sm:space-y-16"
             >
-              <section className="border-l-4 border-black pl-6 ml-2">
-                <h2 className="text-4xl font-serif leading-tight mb-4 tracking-tight">Civitas <span className="italic">Audience</span> Registry.</h2>
-                <p className="text-[10px] font-mono uppercase tracking-[0.2em] mb-4 opacity-40 italic">
-                  Mapping demographics, motivations, and operational constraints for target ecosystem users.
-                </p>
-              </section>
+              <PageHeader view="insights" meta={`${USER_PERSONAS.length} Audience Personas`} />
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
                 {USER_PERSONAS.map(p => (
@@ -662,6 +621,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
             >
+              <PageHeader view="blueprint" meta="Architecture & Rules" />
               <SwarmMethodologyGuide />
             </motion.div>
           )}
@@ -673,6 +633,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
             >
+              <PageHeader view="about" meta="Guide & FAQ" />
               <AboutInfoPage
                 onStartOnboarding={handleReplayOnboarding}
                 onNavigateView={(target) => setView(target)}
@@ -683,7 +644,12 @@ export default function App() {
 
         <AnimatePresence>
           {showCreator && (
-            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Create new persona agent"
+              className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+            >
               <PersonaCreator 
                 onClose={() => setShowCreator(false)} 
                 onSuccess={(name) => notify(`Forged new citizen: ${name || 'Agent'}.`, 'success')}

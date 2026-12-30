@@ -201,6 +201,8 @@ export interface SwarmJob {
   userId: string;
   max_iterations: number;
   current_iteration: number;
+  synthesis?: string;
+  synthesizedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

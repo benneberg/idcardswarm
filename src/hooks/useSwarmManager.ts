@@ -536,6 +536,118 @@ export function useSwarmManager(
     }
   };
 
+  const handleUpdateAgentProfile = async (
+    agentId: string,
+    patch: {
+      role: string;
+      name?: string;
+      bio?: string;
+      skills: string[];
+      behavior_rules: string[];
+    }
+  ): Promise<boolean> => {
+    if (!user) return false;
+    if (!hasWorkspacePermission(simulatedRole, 'orchestrate')) {
+      notify(`Access restricted: '${simulatedRole}' cannot edit agent profiles.`, 'warning');
+      return false;
+    }
+    const trimmedRole = patch.role.trim().slice(0, 200);
+    if (!trimmedRole) {
+      notify('Role title is required.', 'warning');
+      return false;
+    }
+    const existingAgent = agents.find(a => a.id === agentId);
+    const cleanedSkills = patch.skills.map(s => s.trim()).filter(Boolean).slice(0, 100);
+    const cleanedRules = patch.behavior_rules.map(r => r.trim()).filter(Boolean).slice(0, 40);
+
+    try {
+      const updates: Record<string, any> = {
+        role: trimmedRole,
+        skills: cleanedSkills,
+        behavior_rules: cleanedRules,
+        updatedAt: serverTimestamp()
+      };
+      if (existingAgent?.persona_metadata || patch.name || patch.bio) {
+        updates.persona_metadata = {
+          ...(existingAgent?.persona_metadata || {
+            age: 30,
+            occupation: trimmedRole,
+            motivations: [],
+            pain_points: [],
+            tech_proficiency: 70,
+            personality: { openness: 60, conscientiousness: 60, risk_tolerance: 50 }
+          }),
+          name: (patch.name ?? existingAgent?.persona_metadata?.name ?? trimmedRole).trim().slice(0, 120),
+          bio: (patch.bio ?? existingAgent?.persona_metadata?.bio ?? '').trim().slice(0, 2000)
+        };
+      }
+      await updateDoc(doc(db, 'agents', agentId), updates);
+      notify(`Updated profile for ${patch.name?.trim() || trimmedRole}.`, 'success');
+      return true;
+    } catch (e) {
+      handleFirestoreError(e, OperationType.UPDATE, `agents/${agentId}`);
+      notify('Could not update agent profile. Only the agent owner can edit it.', 'error');
+      return false;
+    }
+  };
+
+  const handleSynthesizeJob = async (jobId?: string): Promise<boolean> => {
+    const targetId = jobId || activeJob?.id;
+    if (!user || !targetId) return false;
+    if (!hasWorkspacePermission(simulatedRole, 'orchestrate')) {
+      notify(`Access restricted: '${simulatedRole}' cannot synthesize job reports.`, 'warning');
+      return false;
+    }
+    const job = jobs.find(j => j.id === targetId) || (activeJob?.id === targetId ? activeJob : null);
+    if (!job) return false;
+
+    const completedTasks = tasks.filter(
+      t => t.jobId === targetId && t.output?.content && t.status === 'done'
+    );
+    if (completedTasks.length === 0) {
+      notify('Complete at least one task before synthesizing an executive brief.', 'warning');
+      return false;
+    }
+
+    try {
+      const res = await fetch('/api/swarm/synthesize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          goal: job.goal,
+          tasks: completedTasks.map(t => ({
+            type: t.type,
+            description: t.description,
+            confidence: t.confidence,
+            output: { content: t.output?.content }
+          }))
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || typeof data.synthesis !== 'string') {
+        const msg = (data && typeof data === 'object' && 'error' in data && String(data.error)) || `Synthesis failed (HTTP ${res.status})`;
+        throw new Error(msg);
+      }
+
+      const generatedAt = typeof data.generatedAt === 'string' ? data.generatedAt : new Date().toISOString();
+      await updateDoc(doc(db, 'jobs', targetId), {
+        synthesis: data.synthesis,
+        synthesizedAt: generatedAt,
+        updatedAt: serverTimestamp()
+      });
+      setActiveJob(prev =>
+        prev?.id === targetId ? { ...prev, synthesis: data.synthesis, synthesizedAt: generatedAt } : prev
+      );
+      notify('Executive synthesis report generated.', 'success');
+      return true;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to synthesize job deliverable.';
+      console.error('Synthesis failed:', err);
+      notify(`Synthesis failed: ${message}`, 'error');
+      return false;
+    }
+  };
+
   const runExecutionLoop = useCallback(async () => {
     if (!activeJob?.id || activeJob.status !== 'executing' || !user) return;
 
@@ -790,8 +902,12 @@ export function useSwarmManager(
         const fresh = snap.data() as AgentCard;
 
         const currentVector = fresh.capability_vector || {};
-        const capDeltas = computeCapabilityDeltas(currentVector, routingTags, performanceScore, true);
-        const updatedVector = { ...currentVector };
+        const numericVector: Record<string, number> = {};
+        for (const [k, v] of Object.entries(currentVector)) {
+          if (typeof v === 'number') numericVector[k] = v;
+        }
+        const capDeltas = computeCapabilityDeltas(numericVector, routingTags, performanceScore, true);
+        const updatedVector: Record<string, number> = { ...numericVector };
         for (const delta of capDeltas) {
           updatedVector[delta.dimension] = delta.after;
         }
@@ -1112,6 +1228,8 @@ export function useSwarmManager(
     handleRetryTask,
     handleIssueQuickDirective,
     handleUpdateAgentMode,
+    handleUpdateAgentProfile,
+    handleSynthesizeJob,
     handleDeleteAgent,
     handleRateTask,
     currentEnvironment,

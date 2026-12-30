@@ -8,7 +8,10 @@ export function getGemini(): GoogleGenAI {
     if (!apiKey) {
       throw new Error("GEMINI_API_KEY environment variable is required");
     }
-    aiInstance = new GoogleGenAI({ apiKey });
+    aiInstance = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+    });
   }
   return aiInstance;
 }
@@ -24,4 +27,5 @@ export const ai = new Proxy({} as GoogleGenAI, {
 export const MODELS = {
   FLASH: "gemini-2.5-flash",
   PRO: "gemini-2.5-flash",
+  SYNTHESIZE: "gemini-helium",
 };

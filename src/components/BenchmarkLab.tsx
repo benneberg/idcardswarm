@@ -6,32 +6,26 @@ import { motion } from 'motion/react';
 import { Zap, Users, Target, FlaskConical, History, ArrowRight } from 'lucide-react';
 
 interface Props {
-  agents: AgentCard[];
+  agents?: AgentCard[];
   jobs?: SwarmJob[];
   onSelectJob?: (job: SwarmJob) => void;
   onLaunchScenario?: (goal: string, recommendedAgentIds: string[]) => void;
 }
 
 export const BenchmarkLab: React.FC<Props> = ({
-  agents = [],
-  jobs = [],
+  agents = [] as AgentCard[],
+  jobs = [] as SwarmJob[],
   onSelectJob,
   onLaunchScenario
 }) => {
   return (
     <div className="space-y-12">
-      <div className="flex flex-col sm:flex-row justify-between sm:items-end gap-4 border-b-4 border-black pb-6 sm:pb-8">
-        <div className="max-w-xl">
-          <div className="flex items-center gap-3 text-xs font-mono uppercase tracking-[0.25em] mb-4 opacity-50">
-            <FlaskConical size={14} />
-            Ecosystem Laboratory // Scenarios
-          </div>
-          <h1 className="text-4xl sm:text-6xl font-serif leading-tight tracking-tighter text-zinc-900">
-            Civitas <span className="italic">Simulations</span>
-          </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-black pb-4">
+        <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.22em] opacity-60">
+          <FlaskConical size={14} />
+          Ecosystem Laboratory // {SWARM_SCENARIOS.length} Curated Scenarios
         </div>
-        <div className="sm:text-right font-mono text-[10px] uppercase opacity-50 tabular-nums">
-          {SWARM_SCENARIOS.length} Curated Scenarios<br />
+        <div className="font-mono text-[10px] uppercase opacity-60 tabular-nums">
           {jobs.length} Recorded Run{jobs.length === 1 ? '' : 's'}
         </div>
       </div>

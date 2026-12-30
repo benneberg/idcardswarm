@@ -5,17 +5,17 @@ import { computeSwarmMetrics } from '../lib/utils';
 import { Activity, AlertCircle, Users, Zap } from 'lucide-react';
 
 interface Props {
-  jobs: SwarmJob[];
-  tasks: SwarmTask[];
-  agents: AgentCard[];
+  jobs?: SwarmJob[];
+  tasks?: SwarmTask[];
+  agents?: AgentCard[];
   relationships?: EntityRelationship[];
 }
 
 export const SummaryDashboard: React.FC<Props> = ({
-  jobs = [],
-  tasks = [],
-  agents = [],
-  relationships = []
+  jobs = [] as SwarmJob[],
+  tasks = [] as SwarmTask[],
+  agents = [] as AgentCard[],
+  relationships = [] as EntityRelationship[]
 }) => {
   const activeJobs = jobs.filter(j => j.status !== 'completed' && j.status !== 'failed').length;
   const liveMetrics = computeSwarmMetrics(agents, relationships, tasks);

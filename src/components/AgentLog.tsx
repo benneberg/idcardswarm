@@ -13,7 +13,8 @@ import {
   Share2,
   Send,
   GitBranch,
-  Trash2
+  Trash2,
+  Pencil
 } from 'lucide-react';
 import { CapabilityRadar } from './CapabilityRadar.tsx';
 import { spawnOffspring } from '../lib/agentService';
@@ -23,33 +24,54 @@ import type { ToastType } from './ToastBanner';
 interface Props {
   agent: AgentCard;
   agents?: AgentCard[];
-  tasks: SwarmTask[];
+  tasks?: SwarmTask[];
   relationships?: EntityRelationship[];
   currentUserId?: string;
   onNotify?: (message: string, type?: ToastType) => void;
   onIssueQuickDirective?: (agentId: string, description: string) => Promise<boolean>;
   onUpdateAgentMode?: (agentId: string, mode: AgentMode) => Promise<void>;
+  onUpdateAgentProfile?: (
+    agentId: string,
+    patch: { role: string; name?: string; bio?: string; skills: string[]; behavior_rules: string[] }
+  ) => Promise<boolean>;
   onDeleteAgent?: (agentId: string) => Promise<boolean>;
   onDeleted?: () => void;
 }
 
 export const AgentLog: React.FC<Props> = ({
   agent,
-  agents = [],
-  tasks = [],
-  relationships = [],
+  agents = [] as AgentCard[],
+  tasks = [] as SwarmTask[],
+  relationships = [] as EntityRelationship[],
   currentUserId,
   onNotify,
   onIssueQuickDirective,
   onUpdateAgentMode,
+  onUpdateAgentProfile,
   onDeleteAgent,
   onDeleted
 }) => {
-  const [tab, setTab] = useState<'logs' | 'evolution' | 'relationships' | 'legacy' | 'genealogy'>('logs');
+  const [tab, setTab] = useState<'logs' | 'evolution' | 'relationships' | 'legacy' | 'genealogy' | 'edit'>('logs');
   const [quickTaskText, setQuickTaskText] = useState('');
   const [isSubmittingTask, setIsSubmittingTask] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [ancestry, setAncestry] = useState<AgentCard[]>([]);
+
+  // Profile Edit state
+  const [editRole, setEditRole] = useState(agent.role);
+  const [editName, setEditName] = useState(agent.persona_metadata?.name || '');
+  const [editBio, setEditBio] = useState(agent.persona_metadata?.bio || '');
+  const [editSkills, setEditSkills] = useState((agent.skills || []).join(', '));
+  const [editRules, setEditRules] = useState((agent.behavior_rules || []).join('\n'));
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  useEffect(() => {
+    setEditRole(agent.role);
+    setEditName(agent.persona_metadata?.name || '');
+    setEditBio(agent.persona_metadata?.bio || '');
+    setEditSkills((agent.skills || []).join(', '));
+    setEditRules((agent.behavior_rules || []).join('\n'));
+  }, [agent.id, agent.role, agent.persona_metadata?.name, agent.persona_metadata?.bio, agent.skills, agent.behavior_rules]);
 
   const agentTasks = tasks.filter(t => t.assigned_agents?.includes(agent.id));
   const sortedLogs = [...agentTasks].sort(
@@ -138,6 +160,26 @@ export const AgentLog: React.FC<Props> = ({
     if (deleted) {
       setConfirmDelete(false);
       onDeleted?.();
+    }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateAgentProfile || !editRole.trim()) return;
+    setIsSavingProfile(true);
+    try {
+      const ok = await onUpdateAgentProfile(agent.id, {
+        role: editRole.trim(),
+        name: editName.trim() || undefined,
+        bio: editBio.trim(),
+        skills: editSkills.split(',').map(s => s.trim()).filter(Boolean),
+        behavior_rules: editRules.split('\n').map(r => r.trim()).filter(Boolean)
+      });
+      if (ok) {
+        setTab('logs');
+      }
+    } finally {
+      setIsSavingProfile(false);
     }
   };
 
@@ -279,6 +321,17 @@ export const AgentLog: React.FC<Props> = ({
           <GitBranch size={12} />
           Genealogy
         </button>
+        {canModify && onUpdateAgentProfile && (
+          <button
+            onClick={() => setTab('edit')}
+            className={`px-6 sm:px-8 py-4 border-l border-black hover:bg-black/5 transition-colors shrink-0 flex items-center gap-2 ${
+              tab === 'edit' ? 'bg-black text-white' : ''
+            }`}
+          >
+            <Pencil size={12} />
+            Edit Profile
+          </button>
+        )}
       </div>
 
       <div className="p-6 sm:p-8 max-h-[600px] overflow-y-auto bg-stone-50/50">
@@ -634,6 +687,101 @@ export const AgentLog: React.FC<Props> = ({
                 )}
               </div>
             </motion.div>
+          ) : tab === 'edit' && canModify && onUpdateAgentProfile ? (
+            <motion.form
+              key="edit"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              onSubmit={handleSaveProfile}
+              className="space-y-5 bg-white border-2 border-black p-6 editorial-shadow-sm"
+            >
+              <div>
+                <h4 className="font-serif text-2xl font-bold tracking-tight">Edit Citizen Profile</h4>
+                <p className="text-[10px] font-mono uppercase tracking-widest opacity-50 mt-1">
+                  Update role definition, bio, skills, and operational guardrails.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block space-y-1.5">
+                  <span className="text-[9px] font-mono uppercase font-bold tracking-widest">Role Title *</span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={200}
+                    value={editRole}
+                    onChange={e => setEditRole(e.target.value)}
+                    className="w-full px-3 py-2 border-2 border-black font-mono text-xs focus:ring-2 focus:ring-black outline-none"
+                  />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-[9px] font-mono uppercase font-bold tracking-widest">Display Name</span>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={editName}
+                    onChange={e => setEditName(e.target.value)}
+                    placeholder="Optional persona name"
+                    className="w-full px-3 py-2 border-2 border-black font-mono text-xs focus:ring-2 focus:ring-black outline-none"
+                  />
+                </label>
+              </div>
+
+              <label className="block space-y-1.5">
+                <span className="text-[9px] font-mono uppercase font-bold tracking-widest">Bio / Background</span>
+                <textarea
+                  rows={3}
+                  maxLength={2000}
+                  value={editBio}
+                  onChange={e => setEditBio(e.target.value)}
+                  className="w-full px-3 py-2 border-2 border-black font-sans text-sm focus:ring-2 focus:ring-black outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-[9px] font-mono uppercase font-bold tracking-widest">
+                  Skills (comma-separated)
+                </span>
+                <input
+                  type="text"
+                  value={editSkills}
+                  onChange={e => setEditSkills(e.target.value)}
+                  placeholder="TypeScript, System Design, Security Audit"
+                  className="w-full px-3 py-2 border-2 border-black font-mono text-xs focus:ring-2 focus:ring-black outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-[9px] font-mono uppercase font-bold tracking-widest">
+                  Behavior Rules (one per line)
+                </span>
+                <textarea
+                  rows={4}
+                  value={editRules}
+                  onChange={e => setEditRules(e.target.value)}
+                  placeholder="Cite evidence before making claims..."
+                  className="w-full px-3 py-2 border-2 border-black font-mono text-xs focus:ring-2 focus:ring-black outline-none"
+                />
+              </label>
+
+              <div className="flex flex-wrap justify-end gap-3 pt-2 border-t border-black/10">
+                <button
+                  type="button"
+                  onClick={() => setTab('logs')}
+                  className="px-4 py-2 border border-black font-mono text-[10px] uppercase tracking-widest hover:bg-stone-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!editRole.trim() || isSavingProfile}
+                  className="px-6 py-2 bg-black text-white font-mono text-[10px] uppercase font-bold tracking-widest hover:bg-zinc-800 disabled:opacity-50"
+                >
+                  {isSavingProfile ? 'Saving...' : 'Save Profile'}
+                </button>
+              </div>
+            </motion.form>
           ) : null}
         </AnimatePresence>
       </div>

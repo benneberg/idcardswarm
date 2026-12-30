@@ -9,17 +9,16 @@ service cloud.firestore {
     // --- Helpers ---
     function isSignedIn() { return request.auth != null; }
     function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
-    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isValidId(id) { return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
 
     function isValidAgent(data) {
       return data.keys().hasAll(['role', 'mode', 'skills', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.role is string && data.role.size() <= 200
+        && data.role is string && data.role.size() > 0 && data.role.size() <= 200
         && data.mode in ['executor', 'critic', 'simulator', 'agent']
         && data.skills is list && data.skills.size() <= 100
         && data.ownerId is string && data.ownerId.size() <= 128
-        // During create, owner must be caller (unless it's system migration, but here we enforce caller)
         && (request.method == 'create' ? data.ownerId == request.auth.uid : true)
         && data.createdAt <= request.time
         && data.updatedAt <= request.time;
@@ -27,49 +26,77 @@ service cloud.firestore {
 
     function isValidJob(data) {
       return data.keys().hasAll(['goal', 'status', 'userId', 'createdAt', 'updatedAt'])
-        && data.goal is string && data.goal.size() <= 5000
+        && data.goal is string && data.goal.size() > 0 && data.goal.size() <= 5000
         && data.status in ['planning', 'executing', 'synthesizing', 'completed', 'failed']
         && data.userId == request.auth.uid
+        && (!('synthesis' in data) || (data.synthesis is string && data.synthesis.size() <= 50000))
+        && (!('synthesizedAt' in data) || (data.synthesizedAt is string && data.synthesizedAt.size() <= 64))
         && data.createdAt <= request.time
         && data.updatedAt <= request.time;
     }
 
-    function isValidTask(data) {
+    function isValidTask(data, pathJobId) {
       return data.keys().hasAll(['jobId', 'description', 'status', 'createdAt', 'updatedAt'])
-        && data.jobId is string && isValidId(data.jobId)
-        && data.description is string && data.description.size() <= 10000
+        && data.jobId is string && isValidId(data.jobId) && data.jobId == pathJobId
+        && data.description is string && data.description.size() > 0 && data.description.size() <= 10000
         && data.status in ['pending', 'in_progress', 'done', 'failed', 'iterating']
         && data.createdAt <= request.time
         && data.updatedAt <= request.time;
     }
 
+    function isValidInstitution(data) {
+      return data.keys().hasAll(['name', 'archetypeKey'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.archetypeKey is string && data.archetypeKey.size() > 0 && data.archetypeKey.size() <= 80
+        && (!('memberAgentIds' in data) || (data.memberAgentIds is list && data.memberAgentIds.size() <= 200))
+        && (!('guild_memory' in data) || (data.guild_memory is list && data.guild_memory.size() <= 200));
+    }
+
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['name', 'ownerId'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.ownerId == request.auth.uid
+        && (!('collaborators' in data) || (data.collaborators is list && data.collaborators.size() <= 50));
+    }
+
+    function isValidRelationship(data) {
+      return data.keys().hasAll(['sourceId', 'targetId', 'userId'])
+        && data.sourceId is string && isValidId(data.sourceId)
+        && data.targetId is string && isValidId(data.targetId)
+        && data.userId == request.auth.uid
+        && (!('trust' in data) || (data.trust is number && data.trust >= 0 && data.trust <= 1));
+    }
+
     // --- Collections ---
 
-    // Agents
+    // Agents (shared registry, owner-scoped mutations)
     match /agents/{agentId} {
       allow get: if isSignedIn();
-      allow list: if isSignedIn(); 
-      allow create: if isSignedIn() && isValidAgent(incoming());
-      allow update: if isSignedIn() && (isOwner(existing().ownerId) || existing().ownerId == 'system') && (
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(agentId) && isValidAgent(incoming());
+      allow update: if isSignedIn() && isValidId(agentId) && (isOwner(existing().ownerId) || existing().ownerId == 'system') && (
         isValidAgent(incoming()) &&
+        (incoming().ownerId == existing().ownerId || (existing().ownerId == 'system' && incoming().ownerId == request.auth.uid)) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'role', 'mode', 'skills', 'experience_level', 'strengths', 'weaknesses', 'tools', 
-          'behavior_rules', 'context_budget', 'priority_bias', 'capability_vector', 
-          'level', 'exp', 'skill_points', 'reputation', 'reputation_tokens', 'trustScore', 'lifecycle_stage', 
+          'role', 'mode', 'skills', 'experience_level', 'strengths', 'weaknesses', 'tools',
+          'behavior_rules', 'context_budget', 'priority_bias', 'capability_vector',
+          'level', 'exp', 'skill_points', 'reputation', 'reputation_tokens', 'trustScore', 'lifecycle_stage',
           'satisfaction', 'lineage', 'persona_metadata', 'reputation_history', 'institution_id', 'guild_name', 'ownerId', 'updatedAt'
         ])
       );
       allow delete: if isSignedIn() && isOwner(existing().ownerId);
     }
 
-    // Jobs
+    // Jobs (tenant-scoped by userId)
     match /jobs/{jobId} {
       allow get: if isSignedIn() && isOwner(existing().userId);
       allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && isValidJob(incoming());
+      allow create: if isSignedIn() && isValidId(jobId) && isValidJob(incoming());
       allow update: if isSignedIn() && isOwner(existing().userId) && (
         isValidJob(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'current_iteration', 'updatedAt'])
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'current_iteration', 'synthesis', 'synthesizedAt', 'updatedAt'
+        ])
       );
       allow delete: if isSignedIn() && isOwner(existing().userId);
     }
@@ -77,14 +104,14 @@ service cloud.firestore {
     // Tasks (Subcollection)
     match /jobs/{jobId}/tasks/{taskId} {
       allow read: if isSignedIn() && (
-        resource == null || 
+        resource == null ||
         get(/databases/$(database)/documents/jobs/$(jobId)).data.userId == request.auth.uid
       );
-      allow create: if isSignedIn() && (
+      allow create: if isSignedIn() && isValidId(taskId) && (
         incoming().userId == request.auth.uid
-      ) && isValidTask(incoming());
+      ) && isValidTask(incoming(), jobId);
       allow update: if isSignedIn() && (
-        resource == null || 
+        resource == null ||
         get(/databases/$(database)/documents/jobs/$(jobId)).data.userId == request.auth.uid
       ) && (
         incoming().diff(existing()).affectedKeys().hasOnly([
@@ -94,7 +121,7 @@ service cloud.firestore {
         ])
       );
       allow delete: if isSignedIn() && (
-        resource == null || 
+        resource == null ||
         get(/databases/$(database)/documents/jobs/$(jobId)).data.userId == request.auth.uid
       );
     }
@@ -102,7 +129,7 @@ service cloud.firestore {
     // Tasks (CollectionGroup)
     match /{path=**}/tasks/{taskId} {
       allow read: if isSignedIn() && (
-        resource == null || 
+        resource == null ||
         resource.data.userId == request.auth.uid
       );
     }
@@ -110,37 +137,50 @@ service cloud.firestore {
     // Evaluations (Sub-subcollection)
     match /jobs/{jobId}/tasks/{taskId}/evaluations/{evalId} {
       allow read: if isSignedIn() && get(/databases/$(database)/documents/jobs/$(jobId)).data.userId == request.auth.uid;
-      allow create: if isSignedIn() && get(/databases/$(database)/documents/jobs/$(jobId)).data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(evalId) && get(/databases/$(database)/documents/jobs/$(jobId)).data.userId == request.auth.uid;
     }
 
-    // Institutions
+    // Institutions (shared catalog, bounded membership & memory mutations, no client deletes)
     match /institutions/{instId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn();
-      allow delete: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(instId) && isValidInstitution(incoming());
+      allow update: if isSignedIn() && isValidId(instId) && (
+        incoming().diff(existing()).affectedKeys().hasOnly(['memberAgentIds', 'guild_memory', 'updatedAt']) &&
+        (!('memberAgentIds' in incoming()) || (incoming().memberAgentIds is list && incoming().memberAgentIds.size() <= 200)) &&
+        (!('guild_memory' in incoming()) || (incoming().guild_memory is list && incoming().guild_memory.size() <= 200))
+      );
+      allow delete: if false;
     }
 
-    // Workspaces
+    // Workspaces (owner-scoped read/write/delete)
     match /workspaces/{workspaceId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn();
-      allow delete: if isSignedIn();
+      allow get: if isSignedIn() && (resource == null || isOwner(resource.data.ownerId));
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(workspaceId) && isValidWorkspace(incoming());
+      allow update: if isSignedIn() && isOwner(existing().ownerId) && (
+        incoming().ownerId == existing().ownerId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'collaborators', 'updatedAt']) &&
+        (!('collaborators' in incoming()) || (incoming().collaborators is list && incoming().collaborators.size() <= 50))
+      );
+      allow delete: if isSignedIn() && isOwner(existing().ownerId);
     }
-    // Relationships
+
+    // Relationships (tenant-scoped list/read/write by userId)
     match /relationships/{relId} {
       allow get: if isSignedIn() && (
-        get(/databases/$(database)/documents/agents/$(resource.data.sourceId)).data.ownerId == request.auth.uid || 
+        resource == null ||
+        resource.data.userId == request.auth.uid ||
+        get(/databases/$(database)/documents/agents/$(resource.data.sourceId)).data.ownerId == request.auth.uid ||
         get(/databases/$(database)/documents/agents/$(resource.data.targetId)).data.ownerId == request.auth.uid
       );
-      allow list: if isSignedIn(); 
-      allow create: if isSignedIn() && (
-        get(/databases/$(database)/documents/agents/$(incoming().sourceId)).data.ownerId == request.auth.uid || 
-        get(/databases/$(database)/documents/agents/$(incoming().targetId)).data.ownerId == request.auth.uid
-      );
-      allow update: if isSignedIn() && (
-        get(/databases/$(database)/documents/agents/$(existing().sourceId)).data.ownerId == request.auth.uid || 
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(relId) && isValidRelationship(incoming());
+      allow update: if isSignedIn() && isValidId(relId) && (
+        existing().userId == request.auth.uid ||
+        get(/databases/$(database)/documents/agents/$(existing().sourceId)).data.ownerId == request.auth.uid ||
         get(/databases/$(database)/documents/agents/$(existing().targetId)).data.ownerId == request.auth.uid
-      );
+      ) && isValidRelationship(incoming());
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
     }
   }
 }
